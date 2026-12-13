@@ -1,12 +1,15 @@
 **node-red-contrib-alexa-remote2-applestrudel**
+- **Unreleased**
+    - Project maintenance transferred from @bbindreiter to @fkhr79 on December 13, 2026.
+    - Updated repository and issue tracker URLs to reflect the new ownership.
 - **5.1.1**
     - Updates dependency alexa-remote2 to v8.0.6
 - **5.1.0**
-    - fix: return cookie data from initExt by @fkhr79 in https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/258
-    - fix: keep refresh cookie state consistent by @fkhr79 in https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/259
-    - fix: use current cookie data during refresh by @fkhr79 in https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/260
-    - fix: keep cookies across auth redirects by @fkhr79 in https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/262
-    - fix: redact cookie data in account debug output by @fkhr79 in https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/263
+    - fix: return cookie data from initExt by @fkhr79 in https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/258
+    - fix: keep refresh cookie state consistent by @fkhr79 in https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/259
+    - fix: use current cookie data during refresh by @fkhr79 in https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/260
+    - fix: keep cookies across auth redirects by @fkhr79 in https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/262
+    - fix: redact cookie data in account debug output by @fkhr79 in https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/263
 - **5.0.59**
     - fix: prevent proxy prompt during cookie auto-refresh by @gtalusan
 - **5.0.58**
@@ -16,7 +19,7 @@
 - **5.0.56**
   - fix: Refactoring alexa-remote-ext to use OAuth Login
 - **5.0.55**
-  - fix: Get Lists and Remove List Item https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/235
+  - fix: Get Lists and Remove List Item https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/235
 - **5.0.54**
   - Updates dependency alexa-remote2 to v8.0.4
   - Fix authentication
@@ -82,7 +85,7 @@
 - **5.0.8**
   - Updates dependency alexa-remote2 to v4.1.1 
 - **5.0.7**
-  - TactfulElf: Fixed Issue with devices registered on different accounts in an Alexa Household (https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/pull/20). Redeploy all nodes after upgrade. 
+  - TactfulElf: Fixed Issue with devices registered on different accounts in an Alexa Household (https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/20). Redeploy all nodes after upgrade. 
 - **5.0.6**
   - Add option to configure "on" in defined language to allow play music on groups hack in all languages
 - **5.0.5**

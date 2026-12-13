@@ -14,6 +14,14 @@ The goal is to expose all of its functionality in node-red nodes.
 - [Changelog](CHANGELOG.md)
 - [Examples](examples.md)
 
+### **Project Maintenance**
+
+As of December 13, 2026, this project is maintained by [@fkhr79](https://github.com/fkhr79).
+
+**A special thank you to [@bbindreiter](https://github.com/bbindreiter)
+for his dedication and many years of work on this project**,
+and for trusting me to continue its development.
+
 ### **Migration**
 In case you've already installed Node-RED nodes from [alexa-cakebaked](https://www.npmjs.com/package/node-red-contrib-alexa-cakebaked) or [alexa-remote2](https://www.npmjs.com/package/node-red-contrib-alexa-remote2) the installation won't work due to conflicting names. You have 2 options:
 

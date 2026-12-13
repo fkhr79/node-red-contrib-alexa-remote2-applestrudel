@@ -69,10 +69,10 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel.git"
+		"url": "git+https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel.git"
 	},
 	"bugs": {
-		"url": "https://github.com/bbindreiter/node-red-contrib-alexa-remote2-applestrudel/issues"
+		"url": "https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues"
 	},
 	"dependencies": {
 		"alexa-remote2": "^8.0.6",
