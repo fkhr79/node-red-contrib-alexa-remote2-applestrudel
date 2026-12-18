@@ -382,9 +382,9 @@ module.exports = function (RED) {
 							payload: {
 								type: 'parallel',
 								children: devices.map(device => ({
-									type: 'prompt',
+									type: 'phrase',
 									payload: {
-										type: node.payload.type,
+										category: node.payload.category,
 										device: device,
 									}
 								}))
