@@ -1,5 +1,5 @@
 **node-red-contrib-alexa-remote2-applestrudel**
-- **Unreleased**
+- **5.1.2**
     - Project maintenance transferred from @bbindreiter to @fkhr79 on December 13, 2026.
     - Updated repository and issue tracker URLs to reflect the new ownership.
     - Fixed a crash that could occur after an account reset when an old HTTP/2 push connection reported `ECONNRESET` ([#270](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/270)).
