@@ -75,7 +75,8 @@
 		"url": "https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues"
 	},
 	"dependencies": {
-		"alexa-remote2": "^8.0.6",
+		"alexa-cookie2": "^5.0.7",
+		"alexa-remote2": "^8.2.1",
 		"tough-cookie": "^5.1.1"
 	},
 	"engines": {
