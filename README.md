@@ -6,11 +6,13 @@ A collection of Node-RED nodes for interacting with the Alexa API. Control and q
 
 > Forked from [cakebake/node-red-contrib-alexa-remote-cakebaked](https://github.com/cakebake/node-red-contrib-alexa-remote-cakebaked), originally forked from [586837r/node-red-contrib-alexa-remote2](https://github.com/586837r/node-red-contrib-alexa-remote2).
 
+- [Sign-in methods](#choose-a-sign-in-method) · [Installation](#installation) · [Migration](#migration-from-older-packages) · [Setup](#setup)
+- [Troubleshooting](#troubleshooting) · [Node-RED logs](#where-to-find-the-node-red-log) · [Before opening an issue](#before-opening-an-issue) · [Tips](#tips)
 - [Changelog](CHANGELOG.md)
 - [Examples](examples.md)
 - [Issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues)
 
-### **Project Maintenance**
+### Project Maintenance
 
 As of December 13, 2026, this project is maintained by [@fkhr79](https://github.com/fkhr79).
 
@@ -22,8 +24,24 @@ and for trusting me to continue its development.
 
 ## Requirements
 
-- **Node.js** >= 16.0.0
-- **Node-RED** (any recent version)
+For a new installation, use **Node.js 24 LTS**, as [recommended by Node-RED](https://nodered.org/docs/faq/node-versions).
+
+Already running Node-RED? Check the Node-RED and Node.js versions in the [startup log](#where-to-find-the-node-red-log). Applestrudel’s own minimum is Node.js **16.0.0**, but your Node-RED version can require more:
+
+- [Node-RED 5.x](https://nodered.org/blog/2026/06/09/version-5-0-released#nodejs-24) requires Node.js **22.9.0** or later.
+- The [Node-RED 4.x package](https://github.com/node-red/node-red/blob/4.1.20/packages/node_modules/node-red/package.json) specifies Node.js **18.5.0** or later.
+
+## Choose a Sign-in Method
+
+In **Alexa Account → Auth Method**, choose how Node-RED signs in to Amazon:
+
+| Method | When to use it |
+| --- | --- |
+| **Proxy** (default) | **Recommended for most users.** Node-RED gives you a temporary link to sign in to Amazon in your browser, including any verification steps. Set **File Path** to save the session for restarts. |
+| **Cookie** | Only if you have a fresh Alexa cookie for this account. Enter just the cookie, not the contents of a **Proxy** file. Keep it private and replace it when it expires. Even a valid cookie may not be enough if Alexa needs to verify your device. |
+| **Email & Password** (deprecated) | This older method submits your email and password directly. It can fail if Amazon asks for a verification code or a CAPTCHA. Choose **Proxy** instead. |
+
+**Asked to sign in repeatedly after an update?** Older versions of Applestrudel could lose parts of a cookie during refresh or reuse outdated sign-in data. In the current version of Applestrudel, choose **Proxy**. To avoid overwriting your old file, enter the full path of a new file in a private folder under **File Path**. Click **Deploy**, then sign in again.
 
 ---
 
@@ -42,81 +60,215 @@ and for trusting me to continue its development.
 
 ---
 
-## Setup
+## Installation
 
-### 1. Authentication (OAuth)
+If you're switching from another Alexa package, [migrate first](#migration-from-older-packages).
 
-Authentication uses the **Proxy / OAuth** method. When you first deploy, the account node will display a URL in the node status. Open that URL in your browser, log in to Amazon, and the node will automatically capture your credentials and transition to **ready**.
-
-1. Drag any Alexa node (e.g. **Alexa Routine**) into your flow.
-2. Click the edit button next to the *Account* field to create a new account.
-3. Select your **Service Host**, **Page**, and **Language** for your region:
-
-   |     | Service Host          | Page            | Language |
-   |-----|-----------------------|-----------------|----------|
-   | USA | pitangui.amazon.com   | amazon.com      | en-US    |
-   | UK  | alexa.amazon.co.uk    | amazon.co.uk    | en-GB    |
-   | GER | layla.amazon.de       | amazon.de       | de-DE    |
-   | FR  | layla.amazon.de       | amazon.fr       | fr-FR    |
-   | ITA | alexa.amazon.it       | amazon.it       | it-IT    |
-   | AUS | alexa.amazon.com.au   | amazon.com.au   | en-AU    |
-   | ES  | alexa.amazon.es       | amazon.es       | es-ES    |
-   | BR  | alexa.amazon.com.br   | amazon.com.br   | pt-BR    |
-
-4. Set **This IP** to the IP address of your Node-RED server (used for the OAuth proxy callback).
-5. Optionally set a **File Path** to persist the authentication data — this allows automatic re-authentication after restarts.
-6. Click *Add*, then **Deploy**.
-7. Check the account node status for a URL, open it in your browser, and log in.
-8. Wait until the node status shows **ready**.
-
-### 2. Quick Test
-
-1. Add an **Alexa Routine** node, set the action to *Speak*, and type "Hello World!" in the text field.
-2. Select a device from the *Devices* dropdown (populated after the account is ready).
-3. Wire an **Inject** node to the Alexa Routine node.
-4. Click the inject button — your Alexa device should say "Hello World!".
-
----
-
-## Authentication Notes
-
-- **Proxy (OAuth)** — Recommended. Opens a login URL in your browser; authentication is handled automatically. Credentials can be persisted to a file for restarts.
-- **Cookie** — Manual; paste a cookie string directly. See [How do I get my cookie?](get_cookie.md)
-- **Email & Password** — Legacy/deprecated. Does not work if Captcha or Two-Factor Authentication is required. Not recommended.
-
----
+For a **first install**, open **Menu → Manage palette → Install** in Node-RED. Search for `node-red-contrib-alexa-remote2-applestrudel` and click **Install**. When the Alexa nodes appear, go to [Setup](#setup).
 
 ## Migration from Older Packages
 
-If you have `node-red-contrib-alexa-remote2` or `node-red-contrib-alexa-cakebaked` installed, there will be node name conflicts. You need to remove the old package first.
+Check **Manage palette → Nodes** for `node-red-contrib-alexa-remote2` or `node-red-contrib-alexa-cakebaked`. They register the same node types as Applestrudel. Back up your Node-RED data, including flows, credentials and their encryption key, before replacing either package.
 
-### Via Command Line
+- **Unused package:** remove it from the **Nodes** tab, then [install Applestrudel](#installation).
+- **Package in use:** the editor prevents removal. **Keep your flows.** If you manage packages with npm, stop Node-RED. In the [Node-RED user directory](https://nodered.org/docs/user-guide/runtime/adding-nodes) where you installed the old package, run `npm uninstall` followed by the old package name, then `npm install node-red-contrib-alexa-remote2-applestrudel`. Restart Node-RED. On managed systems, use the platform's package replacement procedure instead.
 
-```bash
-node-red admin remove node-red-contrib-alexa-remote2
-node-red admin remove node-red-contrib-alexa-cakebaked
-node-red admin install node-red-contrib-alexa-remote2-applestrudel
-```
+Check for missing node types, review the **Account** settings and test one flow.
 
-### Via Node-RED UI
+## Setup
 
-1. Export all flows: **Menu → Export → All Flows → Download**
-2. Delete all flows (double-click each tab → Delete)
-3. Delete the `alexa-remote-account` config node: **Menu → Configuration Nodes**
-4. Deploy the empty state
-5. Uninstall the old package: **Menu → Manage Palette → Nodes → Remove**
-6. Install `node-red-contrib-alexa-remote2-applestrudel`
-7. Reimport your flows: **Menu → Import → select file**
-8. Reconfigure the Account node and redeploy
+### Connect your account
+
+Open a new **Alexa Routine** node and click the edit button next to **Account**. Choose your [sign-in method](#choose-a-sign-in-method). The steps below use **Proxy**. If you choose **Cookie**, enter your cookie instead of filling in the proxy fields.
+
+| Account field | What to enter |
+| --- | --- |
+| **This IP** | The Node-RED host address your **browser** can reach, without `http://` or a port. The default `localhost` points to the browser's own machine. |
+| **Port** | A free TCP port for the sign-in proxy (default `3456`). This is separate from the Node-RED editor port. |
+| **File Path** | Blank by default. To save your session, give each account its own private **file**, e.g. `alexa-auth.json`, in an existing, writable, persistent directory. Enter the full path, not just the directory. |
+| **Auto Init** / **Refresh** | Leave **Auto Init** on to connect at startup. **Refresh** sets how often to try reconnecting (default `3` days), not how long you stay signed in. |
+| **Events** / **Auto Query Activities** | **Events** defaults to **On**. Enable **Auto Query Activities** (default **Off**) only for **Device Activity**; it makes extra requests. |
+
+### Regional settings
+
+Choose the row for the Amazon marketplace linked to your Alexa account, which may differ from where you live. **Page** is the Amazon site you sign in to. **Service Host** is the server the node contacts. Enter both without `https://`. The US row shows the defaults.
+
+| Region | Service Host          | Page            | Language |
+|--------|-----------------------|-----------------|----------|
+| USA    | pitangui.amazon.com   | amazon.com      | en-US    |
+| UK     | alexa.amazon.co.uk    | amazon.co.uk    | en-GB    |
+| GER    | layla.amazon.de       | amazon.de       | de-DE    |
+| FR     | layla.amazon.de       | amazon.fr       | fr-FR    |
+| ITA    | alexa.amazon.it       | amazon.it       | it-IT    |
+| AUS    | alexa.amazon.com.au   | amazon.com.au   | en-AU    |
+| ES     | alexa.amazon.es       | amazon.es       | es-ES    |
+| BR     | alexa.amazon.com.br   | amazon.com.br   | pt-BR    |
+
+These are starting values. Amazon can direct your account to a different server after sign-in. If the log says `amazonPage corrected`, Applestrudel is using the marketplace from your saved sign-in data instead of **Page**.
+
+### Sign in
+
+Click **Add**, **Done**, then **Deploy**. With **Proxy**, open the URL shown under the Alexa node when prompted and sign in to Amazon. Use this HTTP link only on a trusted network. Never expose the proxy to the internet. Wait for `ready`.
+
+### Try one Echo
+
+1. Reopen **Alexa Routine**. Choose **Speak → Regular**, enter `Hello World!` in **Text** and select **one Echo** under **Devices**.
+2. Connect an **Inject** node to **Alexa Routine** and **Deploy**.
+3. Click the Inject button. You should hear “Hello World!” on the selected Echo.
+
+## Troubleshooting
+
+Start with the message under your Alexa node or in its edit window. [Check the Node-RED log](#where-to-find-the-node-red-log) for warnings at the same time. The wording can vary by version.
+
+To run an **Alexa Init** action, select the same **Account** and choose the action under **Option**. Connect an **Inject** node to **Alexa Init**, click **Deploy**, then click the Inject button once. Leave the output of **Alexa Init** unconnected: it can contain sign-in data.
+
+<details>
+<summary>Why do I have to sign in again after a deploy or restart?</summary>
+
+**Why this happens:** With **Proxy**, Node-RED tries to reuse your saved sign-in. The file may be missing or unreadable, or Amazon may no longer accept the saved sign-in.
+
+**1. Check the file path.** Double-click the affected Alexa node, then click the edit button next to **Account**. If **Auth Method** is **Proxy**, a blank **File Path** means no file is saved. Enter the full path to a file in an existing private folder on the system running Node-RED.
+
+- **Docker:** if you [keep `/data` in a volume](https://nodered.org/docs/getting-started/docker), enter `/data/alexa-auth.json`, not just `/data/`.
+- **Home Assistant:** choose a folder the Node-RED app can write to and keep across updates. Add a filename such as `alexa-auth.json`.
+
+**2. Search the [Node-RED log](#where-to-find-the-node-red-log).** Go to the time of the deploy, restart or sign-in. Look for lines containing `alexa-remote-account` followed by your account node’s **Name** or ID. In those lines, look for any of the terms below. If your log viewer has **Find**, search for one term at a time.
+
+| Search for | What it means | What to do |
+| --- | --- | --- |
+| `EISDIR` | **File Path** points to a folder. | Add a filename after the folder name. |
+| `EACCES` | Node-RED was denied access. | Choose a folder where Node-RED can create files. If the file exists, Node-RED must be able to read and update it. |
+| `NO saved data` | No sign-in was loaded. This is normal the first time. | After a restart, check that the file is still where **File Path** points. |
+
+**3. Check the result.** If you changed a setting, save the account and node, then click **Deploy**. Sign in if prompted. Check that the file exists without opening it. With **Auto Init** on and a valid saved session, the next start should show `ready` without another sign-in.
+
+</details>
+
+<details>
+<summary>Why can't I open the sign-in page?</summary>
+
+**Why this happens:** The sign-in page has its own address. Your browser may reach the Node-RED editor but not the sign-in page.
+
+**No page?** On your phone, `localhost` means the phone itself. Set **This IP** to the address of the machine running Node-RED. Check that the firewall and Docker, if used, allow access to the proxy **Port**. Deploy the changes and open the new link while the node is waiting. You should see Amazon’s sign-in page.
+
+**Page opens, then fails?** You reached the proxy. If the browser shows `ERR_SSL_PROTOCOL_ERROR`, check the regional settings and the log. Don’t disable browser security.
+
+**Connection failed?** `Account initialisation failed.` means the node couldn’t finish connecting. It doesn’t tell you whether the password was wrong. Check the [Node-RED log](#where-to-find-the-node-red-log) for an earlier warning. If the node never reaches `ready`, [report the failing step](#before-opening-an-issue).
+
+</details>
+
+<details>
+<summary>Why am I asked to sign in again after about 24 hours?</summary>
+
+**Why this happens:** When reconnecting, the Alexa library checks whether your saved sign-in details are at least a day old. If it can’t renew them, you may need to sign in again. There is no fixed daily sign-out.
+
+- **Auto Init** connects at startup. If it’s off, use **Alexa Init → Initialise** to connect using saved details if available.
+- **Refresh** sets a separate timer. **Alexa Init → Refresh Cookie** does the same job manually. Both require `ready` and try to reconnect using the current proxy session first.
+
+Check whether Node-RED restarted or your flow triggered **Initialise**. In the log, `auto refreshing cookie...` means the timer ran.
+
+**`Account refresh failed.`** The timer stops until the account reconnects. Run **Alexa Init → Initialise**, sign in if prompted and wait for `ready`. Scheduling **Refresh Cookie** every day won’t fix a failed sign-in.
+
+</details>
+
+<details>
+<summary>Why does Alexa Event show “listening” but no Device Activity?</summary>
+
+**Why this happens:** `listening` means the node is waiting. Volume changes arrive directly. Finding out what you asked Alexa takes an extra check that is off by default.
+
+Turn **Events** and **Auto Query Activities** on. Add two **Alexa Event** nodes for the same account. Set **Command** to **Volume Change** on one and **Device Activity** on the other, then **Deploy**.
+
+Change the Echo’s volume, then ask it a question. Each received event briefly shows `event fired!`. If only volume works, events are arriving but the activity check may not have found a matching record.
+
+</details>
+
+<details>
+<summary>Why are devices missing or shown as ???</summary>
+
+**Why this happens:** Each list shows devices that fit the task. A light won’t appear in a list of speakers. `???` means the editor can’t match the selection to an entry in the list.
+
+Check the account and wait for `ready`. For speakers, try **Alexa Echo** or **Speak**. In **Alexa Smarthome**, **Query** lists devices you can read and **Action** lists devices you can control.
+
+**Is there a warning?** The account can be `ready` even if one list didn’t load.
+
+- **Alexa Routine** lists what’s missing, for example `Warning: Could not load smarthome appliances.` In **Alexa Smarthome**, look for `Loading appliances failed` followed by `Data unavailable`. For either message, search the Node-RED log for `Failed to load smarthome devices.`
+- **`Could not load account data. Check the account and reopen this node.`** Make sure you selected the right account, deployed it and waited for `ready`. Then reopen the node.
+
+**Retry a missing list:** While the account is `ready`, run **Alexa Init → Update Cached State** once. In **Alexa Routine** and **Alexa Other**, the warning for each list clears when that list loads successfully. Reopen the node and select the device again.
+
+**`Account update failed.`** Reconnect with **Alexa Init → Initialise** and wait for `ready`. If the warning persists, include it in your [issue report](#before-opening-an-issue).
+
+</details>
+
+<details>
+<summary>“Too many requests” — which commands have a five-minute limit?</summary>
+
+**Why this happens:** Two steps in a flow can send the same request. `Too many request. Try again in 5 minutes.` means Applestrudel stopped a repeat **Alexa Smarthome** request before it reached Amazon.
+
+- **Query:** asking about the same devices in the same order counts as a repeat, even for a different property. Request **All Properties** once and reuse the result.
+- **Action:** the command and settings count too. For one light, **On → Off → On** can repeat the first **On**.
+
+Wait **more than five minutes** after the last matching request that passed this check on the same account. The next one should pass. **Get** and unrelated commands aren’t covered. Amazon can set separate limits.
+
+</details>
+
+<details>
+<summary>Why is the proxy port (default 3456) already in use or unavailable?</summary>
+
+**Why this happens:** The sign-in page needs its own numbered connection, called a port. Applestrudel checks the port even when you have saved sign-in details.
+
+Check **Alexa Account → Port** for the number. The default is `3456`.
+
+- `Proxy port already in use.` means another program or sign-in is using that port. Older versions may say `port 3456 already in use`.
+- `Proxy port unavailable.` means Node-RED couldn’t open the port for another reason. Check that Node-RED is allowed to use the selected port.
+
+Finish any sign-in already in progress. If needed, choose a free **Port** that Node-RED can use. Use different ports for simultaneous sign-ins. With Docker, make sure each port is reachable on the host too. Deploy any changes and initialise the account again. You should see a sign-in link or `ready` instead of the error.
+
+</details>
+
+## Where to Find the Node-RED Log
+
+**Logging is on by default.** Node-RED records messages with the time they occurred. The default `info` level includes warnings and errors. You don’t need a Debug node or the `debug` log level. The editor’s [Debug sidebar](https://nodered.org/docs/user-guide/editor/sidebar/debug) shows only some of these messages.
+
+**On Linux**, open a terminal on the system running Node-RED. For a virtual machine (VM) or a system container such as LXC, open its console or connect to it via SSH. For Docker, use the Docker host instead.
+
+| How you run Node-RED | Where to look |
+| --- | --- |
+| Started from a terminal | Look in the window where you started Node-RED. |
+| Linux system service (`systemd`) | To view the log without starting Node-RED again, run `journalctl -u nodered.service -n 100 -f`. This works even if `node-red-log` isn’t installed. |
+| Raspberry Pi, Debian or Ubuntu with the [Node-RED installer](https://nodered.org/docs/getting-started/raspberrypi#running-as-a-service) | Run `node-red-log` in a terminal to see the service messages. |
+| Linux service without `systemd` | Check where your service manager sends console output. Node-RED has no fixed log file of its own. |
+| Docker (command line) | On the Docker host, run `docker ps` and find the Node-RED container under **NAMES**. To see its log, run `docker logs --tail 100 -f mynodered`, replacing `mynodered` with that name. |
+| Docker Desktop | Select **Containers → your Node-RED container → Logs**. |
+| Home Assistant | Go to **Settings → Apps → Node-RED** and open the app’s logs. Older versions call apps **Add-ons**. |
+
+The [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) and [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) examples show up to 100 recent entries, then new messages as they arrive. Press **Ctrl+C** to exit either log viewer without stopping Node-RED.
+
+**No entries for `nodered.service`?** To find the service name, run `systemctl list-unit-files --type=service --no-pager` and look for the Node-RED service in the first column. Repeat the `journalctl` command with that exact name instead of `nodered.service`. If you can’t read the system log, ask your administrator for the relevant entries.
+
+Note the time, reproduce the problem once and look for the **first Alexa warning or error** at that time. For example, `EISDIR` means the node expected a file but found a folder.
+
+If messages are missing, check `logging.console.level` in [settings.js](https://nodered.org/docs/user-guide/runtime/settings-file) or your platform’s logging settings. See the [official Node-RED logging guide](https://nodered.org/docs/user-guide/runtime/logging). Share only the relevant message with personal details and sign-in data removed.
+
+## Before Opening an Issue
+
+Search [existing issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues) first. In a new report, include:
+
+- Versions of Applestrudel, Node-RED and Node.js. For sign-in problems, add `alexa-remote2` and `alexa-cookie2` versions if known.
+- Installation type (e.g. npm, Docker or Home Assistant), Amazon region, affected node and selected option.
+- When it happened (time and time zone or time since deploy), steps to reproduce, expected and actual results.
+- The first relevant error message with sensitive details removed.
+
+**Never post cookies, tokens, credentials, authentication files or raw Alexa Init output.** Check logs and screenshots before attaching them.
 
 ---
 
 ## Tips
 
 - **Avoid excessive polling.** Prefer using the **Alexa Event** node to react to push notifications instead of polling for state changes.
-- **Events require WebSocket.** Enable the *Events* toggle on the Account node to receive push events.
-- **Multiple accounts** are supported — each account node is independent.
-- **Device groups** are supported and visible in device dropdowns.
+- **Enable push events.** Set **Events** to **On** in **Alexa Account** to receive push events with **Alexa Event**. You don’t need a separate WebSocket node.
+- **Multiple accounts** are supported. Use a separate **Alexa Account** node for each Amazon account. With **Proxy**, use a different **File Path** for each account and different **Port** values for simultaneous sign-ins.
+- **Device groups** are supported and visible in device dropdowns. Empty speaker groups are hidden.
 
 ---
 

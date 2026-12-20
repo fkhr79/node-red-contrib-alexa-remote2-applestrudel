@@ -29,41 +29,29 @@
 		}
 	</style>
 
-	<p>This node is for manual control of Account Node intialisation.
-		The associated Account Node should have <em>Auto Init</em> turned off to use this node.</p>
+	<p>Use <strong>Alexa Init</strong> to control the selected account. Turn off <strong>Auto Init</strong> only if you want to start the account manually.</p>
+	<ul>
+		<li><strong>Initialise</strong> connects the account using saved sign-in data if available.</li>
+		<li><strong>Fresh Authentication</strong> skips reading the saved Proxy file. A successful sign-in can still overwrite that file. Choose a new <strong>File Path</strong> first to keep the old one.</li>
+		<li><strong>Refresh Cookie</strong> tries to reconnect an account that is already <code>ready</code>. If the connection has failed, use <strong>Initialise</strong> instead.</li>
+		<li><strong>Update Cached State</strong> reloads account data, such as the device list, while the account is <code>ready</code>.</li>
+	</ul>
 	<hr>
 	<h3><strong>Inputs</strong></h3>
-	<ul>
-		<li><strong>payload</strong>
-			<ul>
-				<li>with the <em>Initialise</em> option the payload can be the previous authentication result, enabling
-					automatic initialisation without the <em>File Path</em> setting (only in Proxy Auth Mode)</li>
-			</ul>
-		</li>
-	</ul>
+	<p>With <strong>Proxy</strong> and <strong>Initialise</strong>, you can supply a previous sign-in result in <code>msg.payload</code> instead of using a file.</p>
 	<hr>
 	<h3><strong>Outputs</strong></h3>
-	<ul>
-		<li><strong>payload</strong>
-			<ul>
-				<li>with the <em>Initialise</em> option this is the authentication result that can be fed back into an Init
-					node for automatic initialisation (only in Proxy Auth Mode)</li>
-			</ul>
-		</li>
-	</ul>
+	<p><code>msg.payload</code> can contain private sign-in data. Leave the output unconnected unless you need it. Never send it to a Debug node or a log.</p>
 	<hr>
 	<h3><strong>Info</strong></h3>
-	<p>Instead of saving the the Authentication result to a file specified in the Account Config Node you can also manually
-		initialise the Account and save the Authentication result however you want. Here is an example of how you can do
-		that:</p>
+	<p>This example stores the <strong>Initialise</strong> result in flow context for later use. Other nodes in the same flow can read it. Use it only in a trusted flow and check the Inject schedule before deploying.</p>
 	<pre><code><div>[{&quot;id&quot;:&quot;bf44407a.c20d4&quot;,&quot;type&quot;:&quot;alexa-remote-init&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;account&quot;:&quot;&quot;,&quot;option&quot;:&quot;initialise&quot;,&quot;x&quot;:260,&quot;y&quot;:2800,&quot;wires&quot;:[[&quot;123e6678.5acbaa&quot;]]},{&quot;id&quot;:&quot;c7f04444.fed188&quot;,&quot;type&quot;:&quot;inject&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;topic&quot;:&quot;&quot;,&quot;payload&quot;:&quot;alexa&quot;,&quot;payloadType&quot;:&quot;flow&quot;,&quot;repeat&quot;:&quot;&quot;,&quot;crontab&quot;:&quot;00 12 * * 3,4,0&quot;,&quot;once&quot;:false,&quot;onceDelay&quot;:0.1,&quot;x&quot;:110,&quot;y&quot;:2800,&quot;wires&quot;:[[&quot;bf44407a.c20d4&quot;]]},{&quot;id&quot;:&quot;123e6678.5acbaa&quot;,&quot;type&quot;:&quot;change&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;rules&quot;:[{&quot;t&quot;:&quot;set&quot;,&quot;p&quot;:&quot;alexa&quot;,&quot;pt&quot;:&quot;flow&quot;,&quot;to&quot;:&quot;payload&quot;,&quot;tot&quot;:&quot;msg&quot;}],&quot;action&quot;:&quot;&quot;,&quot;property&quot;:&quot;&quot;,&quot;from&quot;:&quot;&quot;,&quot;to&quot;:&quot;&quot;,&quot;reg&quot;:false,&quot;x&quot;:420,&quot;y&quot;:2800,&quot;wires&quot;:[[]]}]
 	</div></code></pre>
 	<hr>
 	<h3><strong>References</strong></h3>
 	<ul>
-		<li><a href="https://npmjs.com/package/node-red-contrib-alexa-remote2">npm</a> - the nodes npm repository</li>
-		<li><a href="https://github.com/586837r/node-red-contrib-alexa-remote2">GitHub</a> - the nodes GitHub repository
-		</li>
+		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
+		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
 	</ul>
 </script>
 

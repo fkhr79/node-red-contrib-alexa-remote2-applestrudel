@@ -1,5 +1,4 @@
-Listens to Push events.
-Events must be enabled for this account.
+Turn **Events** on in **Alexa Account** to receive push events. For **Device Activity**, also turn on **Auto Query Activities**. Other events, such as **Volume Change**, do not require this extra check.
 
 ---
 
@@ -10,5 +9,5 @@ Events must be enabled for this account.
 ---
 
 ### **References**
- - [npm](https://npmjs.com/package/node-red-contrib-alexa-remote2) - the nodes npm repository
- - [GitHub](https://github.com/586837r/node-red-contrib-alexa-remote2) - the nodes GitHub repository
+ - [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+ - [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)

@@ -106,59 +106,39 @@
 	<ul>
 		<li><strong>Auth Method</strong>
 			<ul>
-				<li><strong>Proxy</strong>
+				<li><strong>Proxy (recommended)</strong>
 					<ul>
-						<li>automatically captures your cookies using a proxy</li>
-						<li><strong>This Ip</strong> has to be the ip of the Node-RED server</li>
-						<li>enter a <strong>File Path</strong> to a text file (can be relative or absolute) to save the
-							authentication result to make following authentications automatic (for alternative ways to save
-							the authentication result see the <em>Alexa Init</em> node)</li>
-						<li><strong>Refresh</strong> is the cookie refresh interval in days</li>
+						<li>Sign in to Amazon in your browser. Open the link only on a trusted network. Never expose the proxy to the internet.</li>
+						<li><strong>This IP</strong> is the address your browser uses to reach the Node-RED host. Enter it without a protocol or port. Use a free <strong>Port</strong> (default <code>3456</code>).</li>
+						<li>To reuse your sign-in, set <strong>File Path</strong> to a private file in an existing, writable folder that survives restarts. Include the filename. A relative path works, but a full path makes the file easier to find.</li>
+						<li>Leave <strong>File Path</strong> blank to skip saving to disk. For manual control, see <strong>Alexa Init</strong>.</li>
+						<li><strong>Refresh</strong> sets how often a connected account tries to reconnect (default: 3 days). It does not guarantee that you stay signed in.</li>
 					</ul>
 				</li>
 				<li><strong>Cookie</strong>
 					<ul>
-						<li>login with manually entering your cookie</li>
-						<li><a href="get_cookie.md">How do i get my cookie?</a></li>
+						<li>Enter a fresh Alexa cookie for this account, not a Proxy file. Keep it private. See the <a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md">cookie guide</a>.</li>
+						<li>Older versions could save incomplete sign-in data. If sign-in keeps failing, use the current version of Applestrudel and sign in with <strong>Proxy</strong> using a new <strong>File Path</strong>.</li>
 					</ul>
 				</li>
-				<li><strong>Email &amp; Password</strong>
+				<li><strong>Email &amp; Password (deprecated)</strong>
 					<ul>
-						<li>deprecated, use proxy</li>
-						<li>works with node version 10 but not with node version 8!</li>
-						<li>will not work if Captcha or 2 Factor Authentication is needed</li>
+						<li>Use <strong>Proxy</strong> instead, especially if Amazon asks for a verification code or a CAPTCHA.</li>
 					</ul>
 				</li>
 			</ul>
 		</li>
-		<li><strong>Auto Init</strong>
-			<ul>
-				<li><em>on</em> to initialise the account everytime the node starts or has changed</li>
-			</ul>
-		</li>
-		<li><strong>Events</strong>
-			<ul>
-				<li><em>on</em> to enable events sent over WebSocket, required for Event node</li>
-			</ul>
-		</li>
-		<li><strong>Service Host, Page, Language</strong>
-			<ul>
-				<li>see <a href="#Setup">Setup</a></li>
-			</ul>
-		</li>
+		<li><strong>Auto Init</strong>: Turn this on to connect at startup. If it is off, use <strong>Alexa Init</strong> with <strong>Initialise</strong>.</li>
+		<li><strong>Events</strong>: Turn this on to receive push events with <strong>Alexa Event</strong>.</li>
+		<li><strong>Auto Query Activities</strong>: Enable this only for <strong>Device Activity</strong>. It makes extra requests.</li>
+		<li><strong>Service Host, Page, Language</strong>: Use the settings for the Amazon marketplace linked to your Alexa account. See <strong>Setup</strong> below.</li>
 	</ul>
 	<hr>
 	<h3><strong>Setup</strong></h3>
 	<ol>
-		<li>
-			<p>Drag an <strong>Alexa Routine</strong> node into your flow.</p>
-		</li>
-		<li>
-			<p>Create a new Account by pressing the edit button at the right side of the <em>Account</em> field.</p>
-		</li>
-		<li>
-			<p>Choose a <strong>Service Host</strong> and <strong>Page</strong> and <strong>Language</strong> depending on
-				your location. For example:</p>
+		<li>Drag an <strong>Alexa Routine</strong> node into your flow and open it.</li>
+		<li>Click the edit button next to <strong>Account</strong>. Choose <strong>Proxy</strong> and leave <strong>Auto Init</strong> on.</li>
+		<li>Set <strong>Service Host</strong>, <strong>Page</strong> and <strong>Language</strong> for your account. Examples:
 			<table>
 				<thead>
 					<tr>
@@ -171,59 +151,36 @@
 				<tbody>
 					<tr>
 						<td>USA</td>
-						<td><a href="http://pitangui.amazon.com">pitangui.amazon.com</a></td>
-						<td><a href="http://amazon.com">amazon.com</a></td>
+						<td>pitangui.amazon.com</td>
+						<td>amazon.com</td>
 						<td>en-US</td>
 					</tr>
 					<tr>
 						<td>UK</td>
-						<td><a href="http://alexa.amazon.co.uk">alexa.amazon.co.uk</a></td>
-						<td><a href="http://amazon.co.uk">amazon.co.uk</a></td>
-						<td>en-UK</td>
+						<td>alexa.amazon.co.uk</td>
+						<td>amazon.co.uk</td>
+						<td>en-GB</td>
 					</tr>
 					<tr>
 						<td>GER</td>
-						<td><a href="http://layla.amazon.de">layla.amazon.de</a></td>
-						<td><a href="http://amazon.de">amazon.de</a></td>
+						<td>layla.amazon.de</td>
+						<td>amazon.de</td>
 						<td>de-DE</td>
 					</tr>
 				</tbody>
 			</table>
 		</li>
-		<li>
-			<p>Set <strong>This IP</strong> to the ip of your Node-RED server</p>
-		</li>
-		<li>
-			<p>Enter a <strong>File Path</strong> to save the authentication result so following authentications will be
-				automatic.</p>
-		</li>
-		<li>
-			<p><em>Add</em> the new Account.</p>
-		</li>
-		<li>
-			<p>Deploy</p>
-		</li>
-		<li>
-			<p>Follow the url you see in the node status</p>
-		</li>
-		<li>
-			<p>Log in, wait until you see the node status <strong>ready</strong></p>
-		</li>
-		<li>
-			<p>Write &quot;Hello World!&quot; in the <em>Alexa Routine</em> node text field.</p>
-		</li>
-		<li>
-			<p>Select a device in the <em>Alexa Routine</em> node devices field.</p>
-		</li>
+		<li>Set <strong>This IP</strong> and <strong>Port</strong>. To save your session, give each account its own <strong>File Path</strong>.</li>
+		<li>Click <strong>Add</strong>, <strong>Done</strong>, then <strong>Deploy</strong>.</li>
+		<li>If the node shows a sign-in link, open it and sign in to Amazon. Wait for <code>ready</code>.</li>
+		<li>Reopen <strong>Alexa Routine</strong>. Choose <strong>Speak</strong> → <strong>Regular</strong>, enter <code>Hello World!</code> in <strong>Text</strong> and select one Echo under <strong>Devices</strong>.</li>
+		<li>Connect an <strong>Inject</strong> node to <strong>Alexa Routine</strong> and click <strong>Deploy</strong>. Click the Inject button once. You should hear “Hello World!” on the selected Echo.</li>
 	</ol>
-	<p>Now trigger the <em>Alexa Routine</em> Node with any message and your Alexa will say &quot;Hello World!&quot;.
-		(Hopefully!)</p>
 	<hr>
 	<h3><strong>References</strong></h3>
 	<ul>
-		<li><a href="https://npmjs.com/package/node-red-contrib-alexa-remote2">npm</a> - the nodes npm repository</li>
-		<li><a href="https://github.com/586837r/node-red-contrib-alexa-remote2">GitHub</a> - the nodes GitHub repository
-		</li>
+		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
+		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
 	</ul>
 </script>
 

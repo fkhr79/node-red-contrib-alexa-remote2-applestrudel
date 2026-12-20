@@ -1,3 +1,9 @@
+## Before you deploy an example
+
+The examples do not include an Alexa account. After importing a flow, select [your account](README.md#setup) in each Alexa node and check the target devices or lists before you click **Deploy**.
+
+Examples 1, 3, 4 and 5 use the original `node-red-dashboard` package, which is no longer maintained. If Node-RED shows unknown `ui_` nodes, those dashboard controls are missing. Example 2 (SSML) does not need the dashboard.
+
 #### 1. Alexa Speak Dashboard
 Enter a phrase for Alexa to say on a chosen device.
 ```
