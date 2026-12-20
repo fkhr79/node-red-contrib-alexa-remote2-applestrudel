@@ -2,6 +2,13 @@
 - **Unreleased**
     - Project maintenance transferred from @bbindreiter to @fkhr79 on December 13, 2026.
     - Updated repository and issue tracker URLs to reflect the new ownership.
+    - Fixed a crash that could occur after an account reset when an old HTTP/2 push connection reported `ECONNRESET` ([#270](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/270)).
+    - **Alexa Other** now waits for the request to add a To-do or Shopping list item to finish before reporting success or failure ([#272](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/pull/272)).
+    - **Alexa Routine** now keeps the selected phrase category when sending a phrase to multiple devices.
+    - The **Alexa Routine** and **Alexa Other** editors now show which data failed to load instead of displaying raw error responses. Each warning clears when that data loads successfully.
+    - Updated `alexa-remote2` from `^8.0.6` to `^8.2.1` and added `alexa-cookie2` as a direct dependency at `^5.0.7`.
+    - Added regression tests for editor warnings and push connection cleanup.
+    - Expanded the [README](README.md) with sign-in choices, setup and migration steps, troubleshooting and [Node-RED log locations](README.md#where-to-find-the-node-red-log). Updated the node help, [example flow instructions](examples.md) and [cookie guide](get_cookie.md).
 - **5.1.1**
     - Updates dependency alexa-remote2 to v8.0.6
 - **5.1.0**

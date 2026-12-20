@@ -3,52 +3,46 @@ Alexa Account configuration node.
 ---
 
 ### **Settings**
- - **Auth Method**
-   - **Proxy** 
-     - automatically captures your cookies using a proxy
-     - **This Ip** has to be the ip of the Node-RED server
-     - enter a **File Path** to a text file (can be relative or absolute) to save the authentication result to make following authentications automatic (for alternative ways to save the authentication result see the *Alexa Init* node) 
-     - **Refresh** is the cookie refresh interval in days
-   - **Cookie**
-     - login with manually entering your cookie
-     - [How do i get my cookie?](get_cookie.md)
-   - **Email & Password**
-     - deprecated, use proxy
-     - works with node version 10 but not with node version 8!
-     - will not work if Captcha or 2 Factor Authentication is needed
- - **Auto Init**
-   - *on* to initialise the account everytime the node starts or has changed 
- - **Events**
-   - *on* to enable events sent over WebSocket, required for Event node
- - **Service Host, Page, Language**
-   - see [Setup](#Setup)
----  
+
+- **Auth Method**
+  - **Proxy (recommended)**
+    - Sign in to Amazon in your browser. Open the link only on a trusted network. Never expose the proxy to the internet.
+    - **This IP** is the address your browser uses to reach the Node-RED host. Enter it without a protocol or port. Use a free **Port** (default `3456`).
+    - To reuse your sign-in, set **File Path** to a private file in an existing, writable folder that survives restarts. Include the filename. A relative path works, but a full path makes the file easier to find.
+    - Leave **File Path** blank to skip saving to disk. For manual control, see **Alexa Init**.
+    - **Refresh** sets how often a connected account tries to reconnect (default: 3 days). It does not guarantee that you stay signed in.
+  - **Cookie**
+    - Enter a fresh Alexa cookie for this account, not a Proxy file. Keep it private. See the [cookie guide](../../get_cookie.md).
+    - Older versions could save incomplete sign-in data. If sign-in keeps failing, use the current version of Applestrudel and sign in with **Proxy** using a new **File Path**.
+  - **Email & Password (deprecated)**
+    - Use **Proxy** instead, especially if Amazon asks for a verification code or a CAPTCHA.
+- **Auto Init**: Turn this on to connect at startup. If it is off, use **Alexa Init** with **Initialise**.
+- **Events**: Turn this on to receive push events with **Alexa Event**.
+- **Auto Query Activities**: Enable this only for **Device Activity**. It makes extra requests.
+- **Service Host, Page, Language**: Use the settings for the Amazon marketplace linked to your Alexa account. See **Setup** below.
+
+---
 
 ### **Setup**
-1. Drag an **Alexa Routine** node into your flow.
-2. Create a new Account by pressing the edit button at the right side of the *Account* field.
-3. Choose a **Service Host** and **Page** and **Language** depending on your location. For example:
+
+1. Drag an **Alexa Routine** node into your flow and open it.
+2. Click the edit button next to **Account**. Choose **Proxy** and leave **Auto Init** on.
+3. Set **Service Host**, **Page** and **Language** for your account. Examples:
 
    |     | Service Host        | Page         | Language |
    |-----|---------------------|--------------|----------|
    | USA | pitangui.amazon.com | amazon.com   | en-US    |
-   | UK  | alexa.amazon.co.uk  | amazon.co.uk | en-UK    |
+   | UK  | alexa.amazon.co.uk  | amazon.co.uk | en-GB    |
    | GER | layla.amazon.de     | amazon.de    | de-DE    |
-   
-4. Set **This IP** to the ip of your Node-RED server
-5. Enter a **File Path** to save the authentication result so following authentications will be 
-automatic. 
-6. *Add* the new Account.
-7. Deploy
-8. Follow the url you see in the node status
-9. Log in, wait until you see the node status **ready**
-10. Write "Hello World!" in the *Alexa Routine* node text field.
-11. Select a device in the *Alexa Routine* node devices field.
 
-Now trigger the *Alexa Routine* Node with any message and your Alexa will say "Hello World!". (Hopefully!)
+4. Set **This IP** and **Port**. To save your session, give each account its own **File Path**.
+5. Click **Add**, **Done**, then **Deploy**.
+6. If the node shows a sign-in link, open it and sign in to Amazon. Wait for `ready`.
+7. Reopen **Alexa Routine**. Choose **Speak** → **Regular**, enter `Hello World!` in **Text** and select one Echo under **Devices**.
+8. Connect an **Inject** node to **Alexa Routine** and click **Deploy**. Click the Inject button once. You should hear “Hello World!” on the selected Echo.
 
 ---
 
 ### **References**
- - [npm](https://npmjs.com/package/node-red-contrib-alexa-remote2) - the nodes npm repository
- - [GitHub](https://github.com/586837r/node-red-contrib-alexa-remote2) - the nodes GitHub repository
+ - [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+ - [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)

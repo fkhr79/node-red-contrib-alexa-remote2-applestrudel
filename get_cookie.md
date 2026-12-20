@@ -1,3 +1,11 @@
+# Manual cookie sign-in
+
+**For most users, choose [Proxy](README.md#choose-a-sign-in-method).** The Chrome and Firefox instructions below refer to an older Alexa website. If the page or controls are missing, use Proxy instead.
+
+For **Cookie**, use only a fresh cookie for your own Alexa account, not the contents of a Proxy file. Treat it like a password. Never post it in an issue, log or screenshot.
+
+**Repeated sign-in prompts after an update?** Older versions of Applestrudel could save incomplete or outdated sign-in data. Use the current version and [sign in again with Proxy](README.md#setup). Choose a new **File Path** so the old file stays intact.
+
 ## Chrome
 
 1. Go to `alexa.amazon.com`.
