@@ -50,7 +50,7 @@ const uiJsonBuilders = {
 		}
 	
 		if(fresh) {
-			await alexa.initDevicesExt();
+			await alexa.loadOptionalExt('devices', alexa.initDevicesExt);
 		}
 	
 		return JSON.stringify(Array.from(alexa.deviceByIdExt.values())
@@ -86,10 +86,7 @@ const uiJsonBuilders = {
 		}
 
 		if(fresh) {
-			await Promise.all([
-				alexa.initSmarthomeSimplifiedExt(),
-				alexa.initSmarthomeColorsExt(),
-			]);
+			await alexa.loadSmarthomeExt();
 		}
 	
 		const entityById = Array.from(alexa.smarthomeSimplifiedByEntityIdExt.values())
@@ -157,6 +154,8 @@ const uiJsonBuilders = {
 			return nameValue + typeValue;
 		};
 
+		if (fresh) await alexa.loadNotificationsExt();
+
 		return JSON.stringify(Array.from(alexa.notificationByIdExt.values())
 			.sort((a,b) => getSortValue(a) - getSortValue(b))
 			.map(noti => [noti.notificationIndex, getLabel(noti), noti.type, noti.deviceSerialNumber])
@@ -211,7 +210,7 @@ const uiJsonBuilders = {
 		}
 
 		if(fresh) {
-			await alexa.initRoutinesExt();
+			await alexa.loadOptionalExt('routines', alexa.initRoutinesExt);
 		}
 
 		return JSON.stringify(Array.from(alexa.routineByIdExt.values())
@@ -220,7 +219,7 @@ const uiJsonBuilders = {
 	},
 	musicProviders: async(alexa, fresh = true) => {
 		if(fresh) {
-			await alexa.initMusicProvidersExt();
+			await alexa.loadOptionalExt('musicProviders', alexa.initMusicProvidersExt, 'music providers');
 		}
 
 		return JSON.stringify(alexa.musicProvidersExt
@@ -341,33 +340,37 @@ module.exports = function (RED) {
 
 		this.attachAlexaHandlers();
 
-		this.buildUiErrorJson = async () => {
-			const a = this.errorMessages;
-			const b = this.alexa.errorMessagesExt;
-			const keys = new Set([...Object.getOwnPropertyNames(a), ...Object.getOwnPropertyNames(b)]);
+		// Only signal a change. The editor still needs read permission to fetch warnings.
+		let lastErrors = '{}';
+		const notifyErrorChange = () => {
+			if (this.state.code !== 'READY' || this.ui.errors === lastErrors) return;
+			lastErrors = this.ui.errors;
+			if (RED.comms) RED.comms.publish('alexa-remote/errors-changed', true, false);
+		};
+		this.buildUiErrorJson = () => {
 			const combined = {};
-
-			for(const key of keys) {
-				combined[key] = a[key] || b[key];
+			for (const source of [this.errorMessages, this.alexa.errorMessagesExt]) {
+				for (const key of Object.keys(source)) {
+					if (source[key]) combined[key] = 'Data unavailable';
+				}
 			}
-
 			this.ui.errors = JSON.stringify(combined);
+			notifyErrorChange();
 		};
 		this.buildUiJson = async (fresh = true) => {
 			await Promise.all(Object.values(this.builders).map(fn => fn(fresh)));
 		};
 		this.captureErrorMessage = async function(name, asyncFn) {
-			return asyncFn().then(some => {
+			try {
+				await asyncFn();
 				delete this.errorMessages[name];
-				this.buildUiErrorJson();
-				return some;
-			}).catch(error => {
-				this.errorMessages[name] = error.message;
-				this.buildUiErrorJson();
-				throw error;
-			}).catch(this.warnCb);
+			} catch {
+				this.errorMessages[name] = true;
+				this.warnCb(new Error(`Failed to load ${name}.`));
+			}
+			this.buildUiErrorJson();
 		};
-				
+
 		Object.keys(uiJsonBuilders).forEach(key => {
 			this.builders[key] = async(fresh = true) => this.captureErrorMessage(key, async () => {
 				this.ui[key] = await uiJsonBuilders[key](this.alexa, fresh);
@@ -380,6 +383,12 @@ module.exports = function (RED) {
 				message: message || code
 			};
 			this.emitter.emit('state', code, message);
+			if (code === 'READY') notifyErrorChange();
+		};
+		// Both the shared node status and the rejected operation reach the editor.
+		const accountError = message => {
+			this.setState('ERROR', message);
+			return new Error(message);
 		};
 		this.renewTimeout = function() {
 			if(this.refreshTimeout !== null) {
@@ -502,18 +511,15 @@ module.exports = function (RED) {
 
 			if(initType === 'proxy') {
 				await tools.portAvailable(config.proxyPort).catch(error => {
-					if(error.code === 'EADDRINUSE') error.message = `port ${config.proxyPort} already in use`;
-					this.setState('ERROR', error.message);
 					this.initing = false;
-					throw error;
+					throw accountError(error && error.code === 'EADDRINUSE' ? 'Proxy port already in use.' : 'Proxy port unavailable.');
 				});
 			}
 
-			const cookieData = await alexa.initExt(config, proxyWaitCallback, this.warnCb, this.errorCb).catch(error => {
+			const cookieData = await alexa.initExt(config, proxyWaitCallback, this.warnCb, this.errorCb).catch(() => {
 				if(alexa !== this.alexa) return;
-				this.setState('ERROR', error && error.message);
 				this.initing = false;
-				throw error;
+				throw accountError('Account initialisation failed.');
 			});
 
 			// see above why
@@ -528,9 +534,9 @@ module.exports = function (RED) {
 			
 			await this.buildUiJson(false);
 
-			this.alexa.on('change-device', _ => this.builders.devices().catch(this.warnCb));
+			this.alexa.on('change-device', _ => this.builders.devices(false).catch(this.warnCb));
 			this.alexa.on('change-smarthome', _ => this.builders.smarthome().catch(this.warnCb));
-			this.alexa.on('change-notification', _ => this.builders.notifications().catch(this.warnCb));
+			this.alexa.on('change-notification', _ => this.builders.notifications(false).catch(this.warnCb));
 
 			// see above why
 			if(alexa !== this.alexa) {
@@ -560,10 +566,10 @@ module.exports = function (RED) {
 				this.setState('READY');
 				this.renewTimeout();
 				return value;
-			}).catch(error => {
-				this.setState('ERROR', error && error.message);
+			}).catch(() => {
+				const failure = accountError('Account refresh failed.');
 				this.renewTimeout();
-				throw error;
+				throw failure;
 			});
 		};
 		this.updateAlexa = async function() {
@@ -574,9 +580,8 @@ module.exports = function (RED) {
 				await this.buildUiJson(false);
 				this.setState('READY');
 				return value;
-			}).catch(error => {
-				this.setState('ERROR', error && error.message);
-				throw error;
+			}).catch(() => {
+				throw accountError('Account update failed.');
 			});
 		};
 
@@ -627,9 +632,9 @@ module.exports = function (RED) {
 			const pairs = sounds.map(sound => [JSON.stringify(sound), sound.displayName]);
 			res.writeHeader(200, { 'Content-Type': 'application/json' });
 			res.end(JSON.stringify(pairs));
-		}).catch(error => {
+		}).catch(() => {
 			res.writeHeader(400, { 'Content-Type': 'text/plain' });
-			return res.end(`Could not load sounds: "${error}"`);
+			return res.end('Could not load sounds.');
 		});
 	});
 };
