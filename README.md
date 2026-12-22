@@ -11,6 +11,7 @@ A collection of Node-RED nodes for interacting with the Alexa API. Control and q
 - [Changelog](CHANGELOG.md)
 - [Examples](examples.md)
 - [Issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues)
+- [Support wiki](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki)
 
 ### Project Maintenance
 
@@ -26,7 +27,7 @@ and for trusting me to continue its development.
 
 For a new installation, use **Node.js 24 LTS**, as [recommended by Node-RED](https://nodered.org/docs/faq/node-versions).
 
-Already running Node-RED? Check the Node-RED and Node.js versions in the [startup log](#where-to-find-the-node-red-log). Applestrudel’s own minimum is Node.js **16.0.0**, but your Node-RED version can require more:
+Already running Node-RED? [Check your Node-RED and Node.js versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#the-three-main-versions). Applestrudel’s own minimum is Node.js **16.0.0**, but your Node-RED version can require more:
 
 - [Node-RED 5.x](https://nodered.org/blog/2026/06/09/version-5-0-released#nodejs-24) requires Node.js **22.9.0** or later.
 - The [Node-RED 4.x package](https://github.com/node-red/node-red/blob/4.1.20/packages/node_modules/node-red/package.json) specifies Node.js **18.5.0** or later.
@@ -228,38 +229,16 @@ Finish any sign-in already in progress. If needed, choose a free **Port** that N
 
 ## Where to Find the Node-RED Log
 
-**Logging is on by default.** Node-RED records messages with the time they occurred. The default `info` level includes warnings and errors. You don’t need a Debug node or the `debug` log level. The editor’s [Debug sidebar](https://nodered.org/docs/user-guide/editor/sidebar/debug) shows only some of these messages.
-
-**On Linux**, open a terminal on the system running Node-RED. For a virtual machine (VM) or a system container such as LXC, open its console or connect to it via SSH. For Docker, use the Docker host instead.
-
-| How you run Node-RED | Where to look |
-| --- | --- |
-| Started from a terminal | Look in the window where you started Node-RED. |
-| Linux system service (`systemd`) | To view the log without starting Node-RED again, run `journalctl -u nodered.service -n 100 -f`. This works even if `node-red-log` isn’t installed. |
-| Raspberry Pi, Debian or Ubuntu with the [Node-RED installer](https://nodered.org/docs/getting-started/raspberrypi#running-as-a-service) | Run `node-red-log` in a terminal to see the service messages. |
-| Linux service without `systemd` | Check where your service manager sends console output. Node-RED has no fixed log file of its own. |
-| Docker (command line) | On the Docker host, run `docker ps` and find the Node-RED container under **NAMES**. To see its log, run `docker logs --tail 100 -f mynodered`, replacing `mynodered` with that name. |
-| Docker Desktop | Select **Containers → your Node-RED container → Logs**. |
-| Home Assistant | Go to **Settings → Apps → Node-RED** and open the app’s logs. Older versions call apps **Add-ons**. |
-
-The [journalctl](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html) and [docker logs](https://docs.docker.com/reference/cli/docker/container/logs/) examples show up to 100 recent entries, then new messages as they arrive. Press **Ctrl+C** to exit either log viewer without stopping Node-RED.
-
-**No entries for `nodered.service`?** To find the service name, run `systemctl list-unit-files --type=service --no-pager` and look for the Node-RED service in the first column. Repeat the `journalctl` command with that exact name instead of `nodered.service`. If you can’t read the system log, ask your administrator for the relevant entries.
-
-Note the time, reproduce the problem once and look for the **first Alexa warning or error** at that time. For example, `EISDIR` means the node expected a file but found a folder.
-
-If messages are missing, check `logging.console.level` in [settings.js](https://nodered.org/docs/user-guide/runtime/settings-file) or your platform’s logging settings. See the [official Node-RED logging guide](https://nodered.org/docs/user-guide/runtime/logging). Share only the relevant message with personal details and sign-in data removed.
+[Find the Node-RED log for your installation](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Node-RED-Logs). Choose the system running Node-RED, not the device you use to open the editor. If messages are missing, check the [logging settings](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Logging-Settings).
 
 ## Before Opening an Issue
 
-Search [existing issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues) first. In a new report, include:
+Search [existing issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues) first. For a new issue, choose the form that fits:
 
-- Versions of Applestrudel, Node-RED and Node.js. For sign-in problems, add `alexa-remote2` and `alexa-cookie2` versions if known.
-- Installation type (e.g. npm, Docker or Home Assistant), Amazon region, affected node and selected option.
-- When it happened (time and time zone or time since deploy), steps to reproduce, expected and actual results.
-- The first relevant error message with sensitive details removed.
+- [Question](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues/new?template=Question.yml) — ask how to set up or use an Alexa node.
+- [Bug](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues/new?template=Bug.yml) — report unexpected behaviour and tell us how to reproduce it.
 
-**Never post cookies, tokens, credentials, authentication files or raw Alexa Init output.** Check logs and screenshots before attaching them.
+**Already opened an issue?** Copy the [question checklist](Question.md) or [bug checklist](Bug.md) into a comment there and fill in only the missing details.
 
 ---
 

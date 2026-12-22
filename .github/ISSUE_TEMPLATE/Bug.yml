@@ -1,0 +1,109 @@
+name: "🐞 Bug"
+description: Report an Applestrudel problem and explain how to reproduce it.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report one problem per issue. If you cannot find a version, enter `unknown`.
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Which Alexa node and option are affected? Include the status under the node and the impact on your flow.
+      placeholder: After a restart, Alexa Routine asks me to sign in again and the Echo stays silent.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The account reconnects using the saved session and the Echo speaks.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with the relevant settings. If it only happened once, describe that incident instead.
+      placeholder: |
+        1. Set up Alexa Account with Proxy and a persistent file, then sign in.
+        2. Connect Inject to Alexa Routine, select Speak and deploy.
+        3. Restart Node-RED, wait for the account to connect and click Inject.
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Only once so far
+        - Not sure
+  - type: markdown
+    attributes:
+      value: >-
+        **Support wiki:** [Software versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#the-three-main-versions) ·
+        [Browser and installation](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#browser-and-installation) ·
+        [Library versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#library-versions) ·
+        [Node-RED logs](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Node-RED-Logs)
+  - type: input
+    id: applestrudel
+    attributes:
+      label: Applestrudel version
+      description: In Node-RED, look for `node-red-contrib-alexa-remote2-applestrudel` under **Manage palette → Nodes**.
+    validations:
+      required: true
+  - type: input
+    id: node-red
+    attributes:
+      label: Node-RED version
+      description: Use the Node-RED version, not the Docker image tag or Home Assistant app version.
+    validations:
+      required: true
+  - type: input
+    id: nodejs
+    attributes:
+      label: Node.js version
+      description: Use the version running Node-RED, inside the container if applicable.
+    validations:
+      required: true
+  - type: input
+    id: installation
+    attributes:
+      label: Installation and operating system
+      description: How do you run Node-RED? Include the OS and version, plus the Docker image tag or Home Assistant app version if applicable.
+      placeholder: Docker on Debian 13, nodered/node-red:5.0.12-debian
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: For editor or sign-in problems, include the browser, device OS and any relevant extensions.
+  - type: textarea
+    id: libraries
+    attributes:
+      label: Installed library versions
+      description: If known, give the versions of `alexa-remote2`, `alexa-cookie2` and `tough-cookie` installed with Applestrudel.
+      placeholder: |
+        alexa-remote2:
+        alexa-cookie2:
+        tough-cookie:
+  - type: textarea
+    id: account
+    attributes:
+      label: Amazon region and sign-in method
+      description: For account or device problems, give the Amazon marketplace and the sign-in method you use.
+      placeholder: amazon.de, Proxy
+  - type: textarea
+    id: history
+    attributes:
+      label: When did it start?
+      description: Give the time and time zone or time since deploy. What changed, which version last worked and what have you tried since?
+  - type: textarea
+    id: logs
+    attributes:
+      label: First relevant warning or error
+      description: Paste only the relevant lines from the Node-RED log or browser console.
+      render: text
