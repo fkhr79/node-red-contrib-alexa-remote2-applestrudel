@@ -1,0 +1,59 @@
+name: Question
+description: Ask how to set up or use Applestrudel in a Node-RED flow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a general question, just tell us what you want to know and what you want to do.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      placeholder: How can I tell which Echo changed its volume?
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Which part of your flow are you unsure about?
+      placeholder: I want to react only to volume changes on the kitchen Echo, not the other speakers.
+    validations:
+      required: true
+  - type: textarea
+    id: attempts
+    attributes:
+      label: What have you tried?
+      description: Name the Alexa node and option, what you tried and what happened. Include a short example if useful.
+  - type: markdown
+    attributes:
+      value: >-
+        **Support wiki:** [Software versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#the-three-main-versions) ·
+        [Browser and installation](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#browser-and-installation) ·
+        [Library versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#library-versions) ·
+        [Node-RED logs](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Node-RED-Logs)
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup, if relevant
+      description: |
+        Give the Applestrudel, Node-RED and Node.js versions from the installation that runs your flow.
+        For account questions, include the Amazon region and sign-in method.
+      placeholder: |
+        Versions of Applestrudel, Node-RED and Node.js
+        Installation method (npm, Docker or Home Assistant), operating system and version
+        First relevant warning or error
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      description: For questions about the editor or sign-in page, which browser and version did you use?
+  - type: textarea
+    id: libraries
+    attributes:
+      label: Installed library versions
+      description: If known, give the versions of `alexa-remote2`, `alexa-cookie2` and `tough-cookie` installed with Applestrudel.
+      placeholder: |
+        alexa-remote2:
+        alexa-cookie2:
+        tough-cookie:
