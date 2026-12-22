@@ -7,15 +7,28 @@ module.exports = function (RED) {
 		tools.assign(this, ['option'], input);
 		if(!tools.nodeSetup(this, input, true)) return;
 
+		let closed = false;
+		this.on('close', () => { closed = true; });
 		this.on('input', function (msg) {
 			const send = tools.nodeGetSendCb(this, msg);
 			const error = tools.nodeGetErrorCb(this);
 
+			const finish = pending => {
+				const alexa = this.account.alexa;
+				return pending.then(value => {
+					if (!closed && alexa === this.account.alexa) send(value);
+				}).catch(err => {
+					// Keep the abort notice after Reset, but never overwrite a new session's status.
+					if (!closed && (alexa === this.account.alexa ||
+						(!this.account.initing && this.account.state.code === 'UNINITIALISED'))) error(err);
+				});
+			};
+
 			switch(this.option) {
-				case 'initialise': return this.account.initAlexa(msg.payload).then(send).catch(error);
-				case 'fresh': return this.account.initAlexa(undefined, true).then(send).catch(error);
-				case 'refresh':	return this.account.refreshAlexa().then(send).catch(error);
-				case 'update': return this.account.updateAlexa().then(send).catch(error);
+				case 'initialise': return finish(this.account.initAlexa(msg.payload));
+				case 'fresh': return finish(this.account.initAlexa(undefined, true));
+				case 'refresh': return finish(this.account.refreshAlexa());
+				case 'update': return finish(this.account.updateAlexa());
 				case 'reset': this.account.resetAlexa(); return send();
 				case 'debug': return send(tools.stringifyOmitCircular(this.account));
 				case 'interval': 

@@ -7,34 +7,49 @@ module.exports = function (RED) {
 		tools.assignNode(RED, this, ['account'], input);
 		if(!tools.nodeSetup(this, input, true)) return;
 
-		this.onAlexaEvent = (val) => {
-			this.status({ fill: "green", shape: "dot", text: "event fired!" });
-			setTimeout(() => this.status({ fill: "grey", shape: "dot", text: "listening" }), 2000);
-			this.send({ payload: val });
-		};
-		this.onStatus = (code) => {
-			if(code !== 'READY') return;
-
-			this.status({ fill: "yellow", shape: "dot", text: "starting listening" });
-			setTimeout(() => this.status({ fill: "grey", shape: "dot", text: "listening" }), 2000);
-
-			this.account.alexa.removeListener(this.event, this.onAlexaEvent);
-			this.account.alexa.addListener(this.event, this.onAlexaEvent);
-		};
-
 		if(!this.account.usePushConnection) {
 			return this.status({ fill: "red", shape: "dot", text: "events not supported by account" });
 		}
-		else {
-			this.account.emitter.removeListener('state', this.onStatus);
-			this.account.emitter.addListener('state', this.onStatus);
-			const {code, message} = this.account.state;
-			this.onStatus(code, message);
-		}
 
-		this.on('close', function() {
-			this.account.emitter.removeListener('state', this.onStatus);
-			this.account.alexa.removeListener(this.event, this.onAlexaEvent);
+		let listeningTimer;
+		let subscription;
+		let closed = false;
+		const showActivity = (fill, text) => {
+			clearTimeout(listeningTimer);
+			listeningTimer = setTimeout(() => {
+				if(this.account.state.code === 'READY') this.status({ fill: "grey", shape: "dot", text: "listening" });
+			}, 2000);
+			this.status({ fill, shape: "dot", text });
+		};
+		const stopListening = () => {
+			clearTimeout(listeningTimer);
+			if(!subscription) return;
+			subscription.client.removeListener(this.event, subscription.onEvent);
+			subscription = null;
+		};
+		const onStatus = code => {
+			if(closed || code !== this.account.state.code || code === 'UPDATE') return;
+			stopListening();
+			if(code !== 'READY') return;
+
+			const client = this.account.alexa;
+			const onEvent = val => {
+				// EventEmitter can still invoke a removed listener during an active dispatch.
+				if(subscription?.onEvent !== onEvent || client !== this.account.alexa) return;
+				showActivity("green", "event fired!");
+				this.send({ payload: val });
+			};
+			subscription = { client, onEvent };
+			client.addListener(this.event, onEvent);
+			showActivity("yellow", "starting listening");
+		};
+
+		this.account.emitter.addListener('state', onStatus);
+		onStatus(this.account.state.code);
+		this.on('close', () => {
+			closed = true;
+			this.account.emitter.removeListener('state', onStatus);
+			stopListening();
 		});
 	}
 	RED.nodes.registerType("alexa-remote-event", AlexaRemoteEventNode);
