@@ -80,6 +80,46 @@ test('a failed query reports its device error and keeps successful readings on t
 	assert.equal(node.statuses.at(-1).text, '1/2 successful');
 });
 
+for (const [failed, working] of [[1, 2], [2, 1]]) {
+	function successfulMessage(node) {
+		assert.deepEqual(node.errors, ['OFFLINE']);
+		assert.equal(node.sent.length, 1);
+		const outputs = node.sent[0];
+		assert.equal(outputs.length, 2);
+		assert.equal(outputs[failed - 1], null);
+		assert.equal(node.statuses.at(-1).fill, 'yellow');
+		assert.equal(node.statuses.at(-1).text, '1/2 successful');
+		return outputs[working - 1];
+	}
+
+	test(`smarthome query keeps the reading on output ${working} when device ${failed} fails`, async t => {
+		const owner = appliances({
+			deviceStates: [state(`A${working}`, { powerState: 'ON' })],
+			errors: [{ entity: { entityId: `A${failed}`, entityType: 'APPLIANCE' }, code: 'OFFLINE' }],
+		});
+		const node = smarthome(t, owner, 'query', [
+			{ entity: 'E1', property: 'powerState' }, { entity: 'E2', property: 'powerState' },
+		], 2);
+		await node.input({ requestId: 'poll' });
+		const msg = successfulMessage(node);
+		assert.equal(msg.id, `A${working}`);
+		assert.equal(msg.payload, 'ON');
+		assert.equal(msg.requestId, 'poll');
+	});
+
+	test(`smarthome action keeps the confirmation on output ${working} when device ${failed} fails`, async t => {
+		const owner = appliances({
+			controlResponses: [{ entityId: `E${working}`, code: 'SUCCESS' }],
+			errors: [{ entity: { entityId: `E${failed}`, entityType: 'APPLIANCE' }, message: 'OFFLINE' }],
+		});
+		const node = smarthome(t, owner, 'action', [
+			{ entity: 'E1', action: 'turnOn' }, { entity: 'E2', action: 'turnOff' },
+		], 2);
+		await node.input({ requestId: 'control' });
+		assert.deepEqual(successfulMessage(node), { requestId: 'control', entityId: `E${working}`, code: 'SUCCESS' });
+	});
+}
+
 test('with three queries and two outputs only the overflow is grouped on the last output', async t => {
 	const owner = appliances({
 		deviceStates: [state('A1', { brightness: 0, powerState: 'OFF' })],
