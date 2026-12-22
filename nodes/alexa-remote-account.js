@@ -360,21 +360,21 @@ module.exports = function (RED) {
 		this.buildUiJson = async (fresh = true) => {
 			await Promise.all(Object.values(this.builders).map(fn => fn(fresh)));
 		};
-		this.captureErrorMessage = async function(name, asyncFn) {
-			try {
-				await asyncFn();
-				delete this.errorMessages[name];
-			} catch {
-				this.errorMessages[name] = true;
-				this.warnCb(new Error(`Failed to load ${name}.`));
-			}
-			this.buildUiErrorJson();
-		};
-
 		Object.keys(uiJsonBuilders).forEach(key => {
-			this.builders[key] = async(fresh = true) => this.captureErrorMessage(key, async () => {
-				this.ui[key] = await uiJsonBuilders[key](this.alexa, fresh);
-			});
+			this.builders[key] = async (fresh = true) => {
+				const alexa = this.alexa;
+				try {
+					const json = await uiJsonBuilders[key](alexa, fresh);
+					if (alexa !== this.alexa) return;
+					this.ui[key] = json;
+					delete this.errorMessages[key];
+				} catch {
+					if (alexa !== this.alexa) return;
+					this.errorMessages[key] = true;
+					this.warnCb(new Error(`Failed to load ${key}.`));
+				}
+				this.buildUiErrorJson();
+			};
 		});
 
 		this.setState = function(code, message) {
@@ -390,28 +390,36 @@ module.exports = function (RED) {
 			this.setState('ERROR', message);
 			return new Error(message);
 		};
-		this.renewTimeout = function() {
-			if(this.refreshTimeout !== null) {
-				clearTimeout(this.refreshTimeout);
-				this.refreshTimeout = null;
-			}
+		// Reset replaces the client. A pending operation belongs to that client only.
+		const requireCurrent = (alexa, action = 'Initialisation') => {
+			if (alexa !== this.alexa) throw new Error(`${action} was aborted!`);
+		};
+		const runAutomatic = pending => {
+			const alexa = this.alexa;
+			pending.catch(error => {
+				if (alexa === this.alexa) this.errorCb(error);
+			});
+		};
+		const clearRefreshTimeout = () => {
+			clearTimeout(this.refreshTimeout);
+			this.refreshTimeout = null;
+		};
+		this.renewTimeout = function(start = Date.now()) {
+			clearRefreshTimeout();
+			if (!this.refreshInterval || this.state.code !== 'READY') return;
 
-			if(!this.refreshInterval) return;
-			if(this.state.code !== 'READY') return;
-
-			this.refreshTimeoutStartTime = Date.now();
+			this.refreshTimeoutStartTime = start;
 			this.refreshTimeout = setTimeout(() => {
 				this.log('auto refreshing cookie...');
-				this.refreshAlexa().catch(this.errorCb);
-			}, this.refreshInterval);
+				runAutomatic(this.refreshAlexa());
+			}, Math.max(0, start + this.refreshInterval - Date.now()));
 		};
 		this.resetAlexa = function () {
-			if(this.refreshTimeout !== null) {
-				clearTimeout(this.refreshTimeout);
-				this.refreshTimeout = null;
-			}
+			clearRefreshTimeout();
+			this.refreshTimeoutStartTime = null;
 			if (!this.alexa) return;
 			this.alexa.resetExt();
+			this.initing = false;
 			this.initialised = false;
 			this.alexa = new AlexaRemote({ context: this.context() }).setMaxListeners(32);
 			this.attachAlexaHandlers();
@@ -430,12 +438,20 @@ module.exports = function (RED) {
 			this.setState('UNINITIALISED');
 		};
 
-		this.initAlexa = async function(input, ignoreFile = false) {
+		this.initAlexa = async function(input, ignoreFile = false, refreshing = false) {
 			if(this.initing)  {
 				this.debugCb('Already initializing Alexa!');
 				return;
 			}
+			// Claim the client before any asynchronous work, including the cookie file read.
+			this.resetAlexa();
+			const alexa = this.alexa;
 			this.initing = true;
+			const initError = message => {
+				requireCurrent(alexa);
+				this.initing = false;
+				return accountError(refreshing ? 'Account refresh failed.' : message);
+			};
 
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
@@ -450,10 +466,17 @@ module.exports = function (RED) {
 				case 'proxy':
 					config.proxyOnly = true; // should not matter					
 
-					const cookieData = tools.isObject(input) && input.loginCookie && tools.clone(input)
-						 || this.cookieFile && !ignoreFile && await readFileAsync(this.cookieFile, 'utf8').then(json => JSON.parse(json)).catch(this.warnCb)
-						 || undefined;
-
+					let cookieData;
+					if (tools.isObject(input) && input.loginCookie) {
+						cookieData = tools.clone(input);
+					} else if (this.cookieFile && !ignoreFile) {
+						try {
+							cookieData = JSON.parse(await readFileAsync(this.cookieFile, 'utf8')) || undefined;
+						} catch (error) {
+							if (alexa === this.alexa) this.warnCb(error);
+						}
+						requireCurrent(alexa);
+					}
 					config.cookie = cookieData;
 					config.cookieJustCreated = !cookieData;
 
@@ -481,8 +504,6 @@ module.exports = function (RED) {
 			// currently initType should not differ this.authMethod
 			const initType = config.cookie ? (config.cookie.loginCookie ? 'proxy' : 'cookie') : (config.email && config.password ? 'password' : 'proxy');
 
-			this.resetAlexa();
-			
 			switch(initType) {
 				case 'proxy': this.setState('INIT_PROXY'); break;
 				case 'cookie': this.setState('INIT_COOKIE'); break;
@@ -497,11 +518,6 @@ module.exports = function (RED) {
 				: { present: false };
 			this.debugCb(`Alexa-Remote: ${JSON.stringify({ authMethod: this.authMethod, initType: initType, cookie: debugCookie })}`);
 
-			// the this.alexa we init could change once the this.alexa.initExt is complete because
-			// this.resetAlexa() or this.initAlexa() might have been called again during this time
-			// so we need to check if this.alexa has changed and if so handle it differently
-			const alexa = this.alexa;
-
 			const proxyWaitCallback = (url) => {
 				if(alexa !== this.alexa) return;
 				const text = `open ${url} in your browser`;
@@ -511,42 +527,30 @@ module.exports = function (RED) {
 
 			if(initType === 'proxy') {
 				await tools.portAvailable(config.proxyPort).catch(error => {
-					this.initing = false;
-					throw accountError(error && error.code === 'EADDRINUSE' ? 'Proxy port already in use.' : 'Proxy port unavailable.');
+					throw initError(error && error.code === 'EADDRINUSE' ? 'Proxy port already in use.' : 'Proxy port unavailable.');
 				});
+				requireCurrent(alexa);
 			}
 
 			const cookieData = await alexa.initExt(config, proxyWaitCallback, this.warnCb, this.errorCb).catch(() => {
-				if(alexa !== this.alexa) return;
-				this.initing = false;
-				throw accountError('Account initialisation failed.');
+				throw initError('Account initialisation failed.');
 			});
-
-			// see above why
-			if(alexa !== this.alexa) {
-				this.initing = false;
-				throw new Error('Initialisation was aborted!');
-			}
+			requireCurrent(alexa);
 
 			if(this.authMethod === 'proxy' && this.cookieFile) {
 				this.persistCookieData();
 			}
 			
 			await this.buildUiJson(false);
+			requireCurrent(alexa);
 
-			this.alexa.on('change-device', _ => this.builders.devices(false).catch(this.warnCb));
-			this.alexa.on('change-smarthome', _ => this.builders.smarthome().catch(this.warnCb));
-			this.alexa.on('change-notification', _ => this.builders.notifications(false).catch(this.warnCb));
+			alexa.on('change-device', _ => this.builders.devices(false).catch(this.warnCb));
+			alexa.on('change-smarthome', _ => this.builders.smarthome().catch(this.warnCb));
+			alexa.on('change-notification', _ => this.builders.notifications(false).catch(this.warnCb));
 
-			// see above why
-			if(alexa !== this.alexa) {
-				this.initing = false;
-				throw new Error('Initialisation was aborted!');
-			}
-
+			this.initing = false;
 			this.setState('READY');
 			this.renewTimeout();
-			this.initing = false;
 			return cookieData;
 		};
 		this.refreshAlexa = async function() {
@@ -561,28 +565,29 @@ module.exports = function (RED) {
 				cookieData = this.alexa.cookieData;
 			}
 
-			//return this.alexa.refreshExt().then(value => {
-			return this.initAlexa(cookieData).then(value => {
-				this.setState('READY');
-				this.renewTimeout();
-				return value;
-			}).catch(() => {
-				const failure = accountError('Account refresh failed.');
-				this.renewTimeout();
-				throw failure;
-			});
+			// Initialisation owns the new client, the READY transition and its timer.
+			return this.initAlexa(cookieData, false, true);
 		};
 		this.updateAlexa = async function() {
 			if(this.state.code !== 'READY') throw new Error('account must be initialised before updating');
+			const alexa = this.alexa;
+			// Pause automatic refresh during Update. Only success resumes the original schedule.
+			const refreshStart = this.refreshTimeoutStartTime;
+			clearRefreshTimeout();
 			this.setState('UPDATE');
 
-			return this.alexa.updateExt().then(async value => {
-				await this.buildUiJson(false);
-				this.setState('READY');
-				return value;
-			}).catch(() => {
+			let value;
+			try {
+				value = await alexa.updateExt();
+				if (alexa === this.alexa) await this.buildUiJson(false);
+			} catch {
+				requireCurrent(alexa, 'Update');
 				throw accountError('Account update failed.');
-			});
+			}
+			requireCurrent(alexa, 'Update');
+			this.setState('READY');
+			if (refreshStart !== null) this.renewTimeout(refreshStart);
+			return value;
 		};
 
 		this.on('close', function () {
@@ -590,7 +595,7 @@ module.exports = function (RED) {
 		});
 		
 		if(this.autoInit) {
-			this.initAlexa(undefined).catch(this.errorCb);
+			runAutomatic(this.initAlexa());
 		}
 	}
 

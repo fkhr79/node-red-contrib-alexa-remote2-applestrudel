@@ -11,6 +11,72 @@ function listen(t, owner, event = 'ws-volume-change') {
 	return mount(t, 'event', owner, { event });
 }
 
+function resetAccount(owner) {
+	owner.alexa.resetExt();
+	owner.alexa = account().alexa;
+	owner.setState('UNINITIALISED');
+}
+
+for (const stop of ['reset', 'close']) {
+	for (const phase of ['startup', 'event']) {
+		test(`${stop} cancels the pending listening status after ${phase}`, t => {
+			mockTimers(t);
+			const owner = account();
+			const node = listen(t, owner);
+			const old = owner.alexa;
+			if (phase === 'event') {
+				t.mock.timers.tick(2000);
+				assert.equal(node.statuses.at(-1).text, 'listening');
+				old.emit('ws-volume-change', { volume: 1 });
+				assert.equal(node.statuses.at(-1).text, 'event fired!');
+			}
+			if (stop === 'reset') resetAccount(owner);
+			else node.close();
+			const count = node.statuses.length;
+			old.emit('ws-volume-change', { volume: 2 });
+			t.mock.timers.tick(2000);
+			assert.equal(node.statuses.length, count);
+			assert.equal(node.sent.length, phase === 'event' ? 1 : 0);
+		});
+	}
+}
+
+test('closing during READY dispatch cannot restart a subscription', t => {
+	mockTimers(t);
+	const owner = account();
+	const node = listen(t, owner);
+	owner.emitter.prependOnceListener('state', node.close);
+	owner.setState('READY');
+	owner.alexa.emit('ws-volume-change', { volume: 1 });
+	t.mock.timers.tick(2000);
+	assert.deepEqual(node.sent, []);
+	assert.equal(node.statuses.some(s => s.text === 'listening'), false);
+});
+
+test('reset during dispatch drops the old event and restarts each subscriber once', t => {
+	mockTimers(t);
+	const owner = account();
+	const nodes = [listen(t, owner), listen(t, owner)];
+	const old = owner.alexa;
+	// EventEmitter has already selected both listeners when the reset happens.
+	old.prependOnceListener('ws-volume-change', () => {
+		resetAccount(owner);
+		owner.setState('READY');
+	});
+	old.emit('ws-volume-change', { volume: 1 });
+	t.mock.timers.tick(1000);
+	owner.alexa.emit('ws-volume-change', { volume: 2 });
+	t.mock.timers.tick(1000);
+	for (const node of nodes) {
+		assert.deepEqual(node.sent, [{ payload: { volume: 2 } }]);
+		assert.equal(node.statuses.at(-1).text, 'event fired!');
+	}
+	t.mock.timers.tick(1000);
+	for (const node of nodes) {
+		assert.equal(node.statuses.filter(s => s.text === 'listening').length, 1);
+	}
+});
+
 test('missing accounts and accounts without push do not subscribe', t => {
 	const missing = listen(t, null);
 	assert.equal(missing.statuses.at(-1).fill, 'red');
@@ -46,7 +112,7 @@ test('closing one listener neither silences its sibling nor resubscribes on READ
 	const first = listen(t, owner);
 	const second = listen(t, owner);
 	owner.alexa.emit('ws-volume-change', { volume: 1 });
-	first.close();
+	owner.alexa.prependOnceListener('ws-volume-change', first.close);
 	owner.alexa.emit('ws-volume-change', { volume: 2 });
 	owner.setState('READY');
 	owner.alexa.emit('ws-volume-change', { volume: 3 });

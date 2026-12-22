@@ -10,7 +10,7 @@ const { mount } = require('./helpers/flow');
 
 const DAY = 24 * 60 * 60 * 1000;
 
-function fixture(t, options = {}) {
+function fixture(t, options = {}, register = registerAccount) {
 	const events = new EventEmitter();
 	const context = { global: new Map() };
 	const starts = [], pending = [], errors = [];
@@ -43,7 +43,7 @@ function fixture(t, options = {}) {
 	});
 
 	let Account;
-	registerAccount({
+	register({
 		nodes: {
 			registerType(name, ctor) {
 				assert.equal(name, 'alexa-remote-account');
@@ -76,24 +76,22 @@ function fixture(t, options = {}) {
 		assert.match(call.path, /^\/api\/devices-v2\/device\?/);
 		return call;
 	}
-	async function devices(accountName = 'Office') {
-		const { respond } = deviceRequest();
+	async function devices(accountName = 'Office', { respond } = deviceRequest()) {
 		const response = Object.assign(new EventEmitter(), { statusCode: 200, headers: {} });
 		respond(response);
 		response.emit('data', Buffer.from(JSON.stringify({ devices: [{ serialNumber: 'A', accountName }] })));
 		response.emit('end');
 		await setImmediate();
 	}
-	async function timeout() {
-		const { request } = deviceRequest();
+	async function timeout(expectedState = 'ERROR', { request } = deviceRequest()) {
 		request.emit('timeout');
 		await setImmediate();
-		assert.equal(owner.state.code, 'ERROR', 'timeout must be handled before the socket closes');
+		assert.equal(owner.state.code, expectedState, 'timeout must be handled before the socket closes');
 		request.emit('error', new Error('late socket error'));
 		request.emit('close');
 		await setImmediate();
 	}
-	return { owner, starts, init, close, errors, devices, timeout };
+	return { owner, starts, init, close, errors, devices, deviceRequest, timeout };
 }
 
 function cachedEcho(t, owner) {
@@ -151,7 +149,7 @@ test('Update changes the cached Echo result without restarting the account', asy
 });
 
 test('an Update timeout reaches the flow once and a new Initialise restores device queries', async t => {
-	const { owner, init, devices, timeout } = fixture(t);
+	const { owner, starts, errors, init, devices, timeout } = fixture(t, { refreshInterval: 1 });
 	const start = init('initialise');
 	const update = init('update');
 	const echo = cachedEcho(t, owner);
@@ -159,6 +157,11 @@ test('an Update timeout reaches the flow once and a new Initialise restores devi
 	await devices('Old');
 	await update.input({});
 	await timeout();
+	// The previous refresh deadline must not produce another error or start a request.
+	t.mock.timers.tick(DAY);
+	await setImmediate();
+	assert.deepEqual(errors, []);
+	assert.equal(starts.length, 1);
 	assert.deepEqual(update.errors, ['Account update failed.']);
 	assert.deepEqual(update.sent, []);
 	assert.equal(update.statuses.at(-1).fill, 'red');
@@ -171,6 +174,31 @@ test('an Update timeout reaches the flow once and a new Initialise restores devi
 	assert.deepEqual(start.errors, []);
 	assert.deepEqual(echo.errors, []);
 	assert.deepEqual(echo.sent, [{ payload: { serialNumber: 'A', accountName: 'New' } }]);
+	t.mock.timers.tick(DAY);
+	await setImmediate();
+	await devices('Refreshed');
+	assert.deepEqual(starts, [undefined, undefined, 2]);
+	assert.equal(owner.state.code, 'READY');
+});
+
+test('an automatic refresh due during Update waits for success without losing its deadline', async t => {
+	const { owner, init, starts, errors, devices } = fixture(t, { refreshInterval: 1 });
+	await init('initialise').input({});
+	await devices();
+	t.mock.timers.tick(DAY - 1);
+	const update = init('update');
+	await update.input({});
+	t.mock.timers.tick(1);
+	await setImmediate();
+	assert.deepEqual(errors, []);
+	assert.equal(starts.length, 1);
+	await devices('Updated');
+	assert.equal(update.sent.length, 1);
+	t.mock.timers.tick(1);
+	await setImmediate();
+	await devices('Refreshed');
+	assert.deepEqual(starts, [undefined, 1]);
+	assert.equal(owner.state.code, 'READY');
 });
 
 test('Refresh switches event delivery to the new client exactly once; Reset stops it', async t => {
@@ -214,8 +242,12 @@ test('Reset while loading devices prevents the late response from restoring READ
 	const { owner, init, devices } = fixture(t);
 	const node = init('initialise');
 	await node.input({});
+	const discarded = owner.alexa;
+	let lookups = 0;
+	discarded.getCustomerId = async () => { lookups++; };
 	await init('reset').input({});
 	await devices('Old');
+	assert.equal(lookups, 0, 'a discarded client started a follow-up request');
 	assert.equal(owner.state.code, 'UNINITIALISED');
 	assert.deepEqual(node.sent, []);
 	assert.deepEqual(node.errors, ['Initialisation was aborted!']);
@@ -225,6 +257,211 @@ test('Reset while loading devices prevents the late response from restoring READ
 	assert.equal(node.sent.length, 1);
 	assert.match(owner.ui.devices, /New/);
 	assert.doesNotMatch(owner.ui.devices, /Old/);
+});
+
+test('a late Initialise response stays silent while the new session reads its cookie file', async t => {
+	// The account captures readFile at module load. Isolate that binding to this fixture.
+	const fs = require('node:fs');
+	const path = require.resolve('../nodes/alexa-remote-account');
+	const cached = require.cache[path];
+	const readFile = fs.readFile;
+	let register, finishRead;
+	try {
+		fs.readFile = (file, encoding, done) => { finishRead = done; };
+		delete require.cache[path];
+		register = require(path);
+	} finally {
+		require.cache[path] = cached;
+		fs.readFile = readFile;
+	}
+
+	const { owner, init, devices, deviceRequest } = fixture(t, { cookieFile: 'mock-cookie.json' }, register);
+	t.mock.method(owner, 'persistCookieData', () => {});
+	const start = init('initialise');
+	await start.input({ payload: { loginCookie: true } });
+	const pending = deviceRequest();
+	await init('reset').input({});
+	await start.input({ topic: 'new' });
+	assert.equal(typeof finishRead, 'function');
+	assert.equal(owner.state.code, 'UNINITIALISED');
+	await devices('Old', pending);
+	assert.deepEqual(start.errors, []);
+	assert.deepEqual(start.sent, []);
+	assert.equal(owner.initing, true);
+
+	finishRead(null, JSON.stringify({ loginCookie: true }));
+	await setImmediate();
+	await devices('New');
+	assert.equal(owner.state.code, 'READY');
+	assert.deepEqual(start.errors, []);
+	assert.deepEqual(start.sent, [{ topic: 'new', payload: { loginCookie: true, generation: 2 } }]);
+});
+
+for (const option of ['update', 'refresh']) {
+	for (const outcome of ['success', 'timeout']) {
+		test(`Reset during ${option} ignores a late ${outcome}`, async t => {
+			const { owner, init, devices, timeout } = fixture(t);
+			await init('initialise').input({});
+			await devices();
+			const operation = init(option);
+			await operation.input({});
+			await init('reset').input({});
+			if (outcome === 'success') await devices('Old');
+			else await timeout('UNINITIALISED');
+			assert.equal(owner.state.code, 'UNINITIALISED');
+			assert.deepEqual(operation.sent, []);
+			assert.equal(owner.ui.devices, '[]');
+		});
+	}
+}
+
+for (const option of ['initialise', 'refresh', 'update']) {
+	test(`a new session can start before the old ${option} finishes`, async t => {
+		const { owner, init, devices, deviceRequest } = fixture(t);
+		if (option !== 'initialise') {
+			await init('initialise').input({});
+			await devices();
+		}
+		const old = init(option);
+		await old.input({});
+		const discarded = owner.alexa;
+		const pending = deviceRequest();
+		await init('reset').input({});
+		const listeners = [1, 2].map(() => mount(t, 'event', owner, { event: 'ws-volume-change' }));
+		const current = init('initialise');
+		await current.input({});
+		assert.deepEqual(current.sent, []);
+		await devices('New');
+		const states = [];
+		owner.emitter.on('state', code => states.push(code));
+		await devices('Old', pending);
+		assert.equal(discarded.listenerCount('ws-notification-change'), 0);
+		assert.equal(owner.alexa.listenerCount('ws-notification-change'), 1);
+		discarded.emit('ws-volume-change', { volume: 1 });
+		owner.alexa.emit('ws-volume-change', { volume: 2 });
+		for (const listener of listeners) assert.deepEqual(listener.sent, [{ payload: { volume: 2 } }]);
+		assert.deepEqual(states, []);
+		assert.deepEqual(old.sent, []);
+		assert.deepEqual(old.errors, []);
+		assert.equal(current.sent.length, 1);
+		assert.equal(owner.state.code, 'READY');
+		assert.match(owner.ui.devices, /New/);
+	});
+}
+
+test('Reset during the proxy port check cancels startup before sign-in', async t => {
+	const { owner, starts, init } = fixture(t);
+	let release;
+	tools.portAvailable.mock.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+	const start = init('initialise');
+	await start.input({});
+	await init('reset').input({});
+	release();
+	await setImmediate();
+	assert.deepEqual(starts, []);
+	assert.deepEqual(start.sent, []);
+	assert.equal(owner.state.code, 'UNINITIALISED');
+});
+
+test('closing an account while Auto Init is pending does not report a late error', async t => {
+	const { owner, close, errors, devices } = fixture(t, { autoInit: 'on' });
+	await setImmediate();
+	close();
+	await devices();
+	assert.equal(owner.state.code, 'UNINITIALISED');
+	assert.deepEqual(errors, []);
+});
+
+test('a closed Init node does not send the pending result to the flow', async t => {
+	const { owner, init, devices } = fixture(t);
+	const start = init('initialise');
+	await start.input({});
+	start.close();
+	await devices();
+	assert.equal(owner.state.code, 'READY');
+	assert.deepEqual(start.sent, []);
+});
+
+test('late editor results cannot change the new session or its warnings', async t => {
+	const { owner, init, devices } = fixture(t);
+	const start = init('initialise');
+	await start.input({});
+	let release;
+	const pending = new Promise(resolve => { release = resolve; });
+	owner.alexa.getSkillsExt = async () => {
+		await pending;
+		return [{ id: 'old', name: 'Old' }];
+	};
+	owner.alexa.getListsV2Promise = async () => {
+		await pending;
+		throw new Error('offline');
+	};
+	await devices('Old');
+	assert.deepEqual(start.sent, []);
+	await init('reset').input({});
+	await start.input({});
+	await devices('New');
+	release();
+	await setImmediate();
+	assert.equal(owner.ui.skills, '[]');
+	assert.equal(owner.ui.errors, '{}');
+	assert.equal(owner.alexa.listenerCount('change-device'), 1);
+	assert.equal(start.sent.length, 1);
+	assert.deepEqual(start.errors, []);
+});
+
+test('Reset during the final account lookup prevents a late notification subscription', async t => {
+	const { owner, init, devices } = fixture(t);
+	const start = init('initialise');
+	await start.input({});
+	const discarded = owner.alexa;
+	let finish;
+	discarded.getCustomerId = () => new Promise(resolve => { finish = resolve; });
+	await devices();
+	await init('reset').input({});
+	finish('old');
+	await setImmediate();
+	assert.equal(discarded.listenerCount('ws-notification-change'), 0);
+	assert.deepEqual(start.sent, []);
+});
+
+test('Reset during sign-in prevents the old client from starting an authentication check', async t => {
+	const { init } = fixture(t);
+	let complete, checks = 0;
+	Remote.prototype.init.mock.mockImplementationOnce(function (config, done) {
+		complete = done;
+		this.checkAuthentication = callback => { checks++; callback(false); };
+	});
+	const start = init('initialise');
+	await start.input({});
+	await init('reset').input({});
+	complete(null);
+	await setImmediate();
+	assert.equal(checks, 0);
+	assert.deepEqual(start.sent, []);
+});
+
+test('an old Update cannot report errors or warnings to a replacement session', async t => {
+	const { owner, init, devices, deviceRequest, timeout } = fixture(t);
+	const start = init('initialise');
+	await start.input({});
+	await devices();
+	let fail;
+	owner.alexa.getAutomationRoutinesPromise = () => new Promise((resolve, reject) => { fail = reject; });
+	const update = init('update');
+	await update.input({});
+	const pending = deviceRequest();
+	await init('reset').input({});
+	await start.input({});
+	await devices('New');
+	const warnings = [];
+	owner.warn = message => warnings.push(message);
+	fail(new Error('offline'));
+	await timeout('READY', pending);
+	assert.deepEqual(warnings, []);
+	assert.deepEqual(update.errors, []);
+	assert.deepEqual(update.sent, []);
+	assert.equal(owner.state.code, 'READY');
 });
 
 test('the refresh timer stops after failure, restarts on Initialise and is cancelled on close', async t => {
