@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2016%2016'%3E%3Cpath%20fill='%23569768'%20d='M8%204Q8%200%2014%200Q13%204%208%204Z'/%3E%3Cpath%20fill='none'%20stroke='%23986443'%20stroke-width='1.5'%20stroke-linecap='round'%20d='M7.5%205Q7.5%203%205.5%201.5'/%3E%3Cpath%20fill='%23de4b37'%20d='M8%205C3%202%200%206%201.25%2010C2%2013.5%204.5%2016.5%207%2015.5Q8%2015%209%2015.5C12%2016.5%2014%2013%2014.75%2010C16%205%2012%202.5%208%205Z'/%3E%3Cpath%20fill='none'%20stroke='%23fff8db'%20stroke-width='1.35'%20stroke-linecap='round'%20d='M4.6%2011C3%207%208%205.1%2010.4%207.5C13.1%2010.2%2010.1%2014.4%207.3%2012.9C5.1%2011.7%206.7%208%209%209.7'/%3E%3C/svg%3E">
+  <title>Applestrudel · Amazon sign-in successful</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      --bg: #f7f3eb;
+      --glow: #fffcf6;
+      --dot: #b19d782f;
+      --paper: #fffefa;
+      --ink: #302523;
+      --muted: #685e59;
+      --border: #e8e1d7;
+      --note: #f8f5ef;
+      --note-ink: #574e4b;
+      --red: #bd4235;
+      --green: #136b4e;
+      --green-tint: #e0efe7;
+      --wire: #c9b698;
+      --halo: #ffedcd;
+      --steam: #d3ac83;
+      --shadow: 0 24px 70px -24px #754a272e, 0 8px 18px -10px #6c47141a;
+    }
+    /* The switch reverses the device preference for this page only. */
+    :root:has(#scheme:checked) { color-scheme: dark; }
+    @media (prefers-color-scheme: dark) {
+      :root { color-scheme: dark; }
+      :root:has(#scheme:checked) { color-scheme: light; }
+    }
+    @supports (color: light-dark(black, white)) {
+      :root {
+        --bg: light-dark(#f7f3eb, #17181d);
+        --glow: light-dark(#fffcf6, #29262a);
+        --dot: light-dark(#b19d782f, #f8d7b515);
+        --paper: light-dark(#fffefa, #252529);
+        --ink: light-dark(#302523, #fff8f0);
+        --muted: light-dark(#685e59, #c8c0bb);
+        --border: light-dark(#e8e1d7, #403e41);
+        --note: light-dark(#f8f5ef, #303034);
+        --note-ink: light-dark(#574e4b, #e0dad4);
+        --red: light-dark(#bd4235, #ff8975);
+        --green: light-dark(#136b4e, #96e5bf);
+        --green-tint: light-dark(#e0efe7, #214b3f);
+        --wire: light-dark(#c9b698, #665550);
+        --halo: light-dark(#ffedcd, #483529);
+        --steam: light-dark(#d3ac83, #b99576);
+        --shadow: 0 24px 70px -24px light-dark(#754a2733, #02010499), 0 8px 18px -10px light-dark(#6c47141c, #0003);
+      }
+    }
+    body {
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      padding: clamp(14px, 4vw, 42px);
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      background: radial-gradient(ellipse at 50% 42%, var(--glow), transparent 76%), var(--bg);
+      isolation: isolate;
+    }
+    body::before, .wires { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+    body::before { content: ''; background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px) center / 22px 22px; }
+    .wires { width: 100%; height: 100%; color: var(--wire); opacity: .48; }
+    .card {
+      width: min(100%, 32.5rem);
+      min-width: 0;
+      padding: 1.65rem 2rem 2rem;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 2rem;
+      box-shadow: var(--shadow);
+      text-align: center;
+    }
+    header, .brand { display: flex; align-items: center; }
+    header { justify-content: space-between; gap: .75rem; }
+    .brand { gap: .55rem; font-size: 1.22rem; font-weight: 750; letter-spacing: -.045em; }
+    .brand svg { width: 1.85em; height: 1.85em; }
+    .theme {
+      display: none; place-items: center; width: 2.6rem; height: 2.6rem;
+      color: var(--muted); border: 1px solid var(--border); border-radius: 50%;
+      cursor: pointer; position: relative; flex-shrink: 0;
+    }
+    @supports (color: light-dark(black, white)) and selector(:has(input:checked)) {
+      .theme { display: grid; }
+    }
+    .theme:hover { background-color: var(--note); color: var(--ink); }
+    .theme:has(:focus-visible) { outline: 3px solid var(--green); outline-offset: 3px; }
+    .theme input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+    .theme svg { width: 1.2rem; height: 1.2rem; }
+    .sun, #scheme:checked ~ .moon { display: none; }
+    #scheme:checked ~ .sun { display: block; }
+    @media (prefers-color-scheme: dark) {
+      .moon, #scheme:checked ~ .sun { display: none; }
+      .sun, #scheme:checked ~ .moon { display: block; }
+    }
+    .illustration { display: block; width: min(100%, 24rem); height: auto; margin: .35rem auto 1rem; }
+    h1 { font-size: clamp(1.48rem, 6.4vw, 2.1rem); line-height: 1.15; font-weight: 750; letter-spacing: -.048em; text-wrap: balance; margin: 0; }
+    p { margin: 0; text-wrap: pretty; }
+    .action { margin: .7rem auto 1.9rem; color: var(--muted); font-size: 1.075rem; line-height: 1.5; letter-spacing: -.015em; }
+    .next {
+      display: flex; align-items: center; text-align: left; gap: 1rem;
+      color: var(--note-ink); background: var(--note); border-radius: 1.1rem;
+      padding: 1.05rem 1.4rem; font-size: .9575rem; line-height: 1.6; letter-spacing: -.009em;
+    }
+    .next svg { color: var(--red); flex: 0 0 2.6rem; width: 2.6rem; }
+    strong { font-weight: 680; color: var(--ink); white-space: nowrap; }
+    code { font: 600 .91em ui-monospace, 'Cascadia Mono', Consolas, monospace; color: var(--green); background: var(--green-tint); padding: .08em .38em .13em; border-radius: .37em; }
+    @media (max-width: 540px) {
+      .card { padding: 1.25rem clamp(1rem, 5vw, 1.7rem) 1.35rem; border-radius: 1.6rem; }
+      .wires { display: none; }
+      .brand { font-size: 1.09rem; }
+      .illustration { margin: .6rem auto 1rem; }
+      .action { font-size: 1rem; margin: .6rem auto 1.5rem; }
+      .next { gap: .8rem; padding: .95rem 1rem; font-size: .915rem; line-height: 1.55; }
+      .next svg { flex-basis: 2.2rem; width: 2.2rem; }
+    }
+    @media (max-width: 355px) {
+      .next { display: block; text-align: center; }
+      .next svg { display: none; }
+    }
+    @media (max-height: 590px) and (min-width: 541px) {
+      body { padding-block: 12px; }
+      .card { padding-block: 1rem; }
+      .illustration { width: 17rem; margin-block: 0 .4rem; }
+      .action { margin-block: .4rem 1rem; }
+    }
+    @media (forced-colors: active) {
+      .theme, .card, .next { border: 1px solid CanvasText; }
+      .illustration, .brand svg { forced-color-adjust: none; }
+    }
+  </style>
+</head>
+<body>
+  <svg class="wires" aria-hidden="true" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" fill="none" stroke="currentColor" stroke-width="2.5">
+    <path d="M-30 184H80C212 184 124 330 274 330H322C449 330 373 452 535 452M944 465C1108 465 989 613 1170 613H1220C1388 613 1286 755 1470 755"/>
+    <g fill="var(--bg)">
+      <rect x="233" y="309" width="88" height="42" rx="8"/><rect x="1129" y="592" width="88" height="42" rx="8"/>
+      <rect x="226" y="323" width="14" height="14" rx="3"/><rect x="314" y="323" width="14" height="14" rx="3"/>
+      <rect x="1122" y="606" width="14" height="14" rx="3"/><rect x="1210" y="606" width="14" height="14" rx="3"/>
+    </g>
+  </svg>
+  <main class="card" aria-labelledby="result">
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 44 44" aria-hidden="true">
+          <path fill="#569768" d="M22 11Q23 1 36 2Q34 12 22 11Z"/>
+          <path d="M21 13Q21 8 16 5" fill="none" stroke="#986443" stroke-width="3.2" stroke-linecap="round"/>
+          <path fill="#de4b37" d="M22 13C10 7 2 15 4 25C6 36 13 43 19 41Q22 40 25 41C33 43 39 33 40 24C41 14 33 7 22 13Z"/>
+          <path d="M14 30C9 22 18 15 26 19C36 24 29 37 20 34C14 32 16 24 21 24C25 23 26 27 24 29" fill="none" stroke="#fff8db" stroke-width="3.1" stroke-linecap="round"/>
+        </svg>
+        Applestrudel
+      </div>
+      <label class="theme" title="Switch between light and dark mode">
+        <input type="checkbox" id="scheme" aria-label="Switch between light and dark mode">
+        <svg class="moon" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linejoin="round"><path d="M20.9 14.1A9 9 0 0 1 9.9 3.1a9 9 0 1 0 11 11Z"/></svg>
+        <svg class="sun" aria-hidden="true" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42M6.35 17.65l-1.42 1.42"/></svg>
+      </label>
+    </header>
+    <svg class="illustration" viewBox="0 0 440 250" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="leaf" x1="0" y1="0" x2=".4" y2="1"><stop stop-color="#94bc50"/><stop offset="1" stop-color="#3b8951"/></linearGradient>
+        <radialGradient id="apple" cx=".65" cy=".24" r=".77"><stop stop-color="#ff8e5e"/><stop offset=".36" stop-color="#f35437"/><stop offset=".75" stop-color="#d5362a"/><stop offset="1" stop-color="#992732"/></radialGradient>
+        <linearGradient id="crust" x1=".44" y1=".02" x2=".58" y2=".93"><stop stop-color="#ffce76"/><stop offset=".31" stop-color="#f49b3f"/><stop offset=".57" stop-color="#de742c"/><stop offset=".86" stop-color="#ad4d1f"/><stop offset="1" stop-color="#7c351e"/></linearGradient>
+        <linearGradient id="pastry" x2=".25" y2="1"><stop stop-color="#ffdc8a"/><stop offset=".57" stop-color="#f7a640"/><stop offset="1" stop-color="#bb5a23"/></linearGradient>
+        <linearGradient id="filling" x2=".3" y2="1"><stop stop-color="#ffeab2"/><stop offset="1" stop-color="#ffc15a"/></linearGradient>
+        <linearGradient id="check" x1=".2" y1="0" x2=".7" y2="1"><stop stop-color="#35b77c"/><stop offset="1" stop-color="#10835e"/></linearGradient>
+        <pattern id="sugar" width="31" height="19" patternUnits="userSpaceOnUse" patternTransform="rotate(-15)">
+          <g fill="#fff9e2"><circle cx="3" cy="12" r="1.5"/><circle cx="22" cy="5" r="1.9"/><circle cx="14" cy="15" r="1"/><circle cx="9" cy="4" r="1.1"/><circle cx="28" cy="14" r=".8"/><circle cx="19" cy="8" r=".7"/></g>
+        </pattern>
+        <path id="glint" d="M0-12C1.5-3.5 3.5-1.5 11 0C3.5 1.5 1.5 3.5 0 12C-1.5 3.5-3.5 1.5-11 0C-3.5-1.5-1.5-3.5 0-12Z"/>
+        <g id="vent">
+          <path fill="#ffdf91" d="M0 0Q33-3 49 37C27 26 15 11 0 0Z"/>
+          <path fill="#a74720" d="M3 2Q32 1 47 34Q31 15 10 10Z"/>
+          <path fill="#77301d" d="M3 2Q26 2 38 20Q27 11 10 10Z"/>
+        </g>
+      </defs>
+      <!-- A small kitchen still life, drawn entirely on the page. -->
+      <path d="M74 186C40 133 106 108 129 72C169 9 235 9 284 47C319 74 365 75 381 123C402 190 326 207 243 209C147 215 93 210 74 186Z" fill="var(--halo)"/>
+      <g fill="#efb34d"><use href="#glint" transform="translate(77 93)"/><use href="#glint" transform="translate(366 66) scale(.8)"/><use href="#glint" transform="translate(395 130) scale(.62)"/><circle cx="101" cy="62" r="3.3"/><circle cx="59" cy="130" r="2.5"/><circle cx="375" cy="87" r="2.8"/></g>
+      <use href="#glint" fill="#fffbeb" transform="translate(223 53) scale(.62)"/>
+      <g stroke="var(--steam)" stroke-linecap="round" stroke-width="4.3"><path d="M126 93C136 78 112 72 127 54"/><path d="M161 82C175 59 141 56 162 25"/><path d="M192 70C200 57 183 52 193 38"/></g>
+      <!-- Glazed plate -->
+      <ellipse cx="214" cy="218" rx="141" ry="13" fill="#693e2717"/>
+      <path fill="#76a7a4" d="M45 189Q53 224 213 226Q360 226 384 190Z"/>
+      <path fill="#9cc7bb" d="M45 189Q52 217 217 219C286 220 336 213 370 201L384 190Z"/>
+      <ellipse cx="214.5" cy="188.5" rx="169.5" ry="29.5" fill="#d5ebe1"/>
+      <ellipse cx="214.5" cy="187" rx="163" ry="26" fill="#f1f8ed"/>
+      <ellipse cx="216" cy="187.5" rx="141" ry="21.5" fill="#bcd6c8"/>
+      <ellipse cx="213" cy="188" rx="132" ry="19.5" fill="#8f5a382a"/>
+      <path d="M53 190Q65 204 141 211" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- Red apple -->
+      <path fill="url(#apple)" d="M298 65C321 54 350 62 356 88C363 122 345 164 322 169C313 171 306 164 295 167C270 175 244 140 242 110C238 75 260 48 298 65Z"/>
+      <path fill="#aa3025" d="M279 70Q296 79 319 68Q302 88 279 70Z" opacity=".8"/>
+      <path d="M298 74Q299 51 310 40" stroke="#75492b" stroke-width="7" stroke-linecap="round"/>
+      <path fill="url(#leaf)" d="M299 57C272 60 256 50 248 25C275 22 298 28 299 57Z"/>
+      <path fill="#348352" d="M251 28Q281 41 299 57C276 60 258 49 251 28Z"/>
+      <path d="M295 53Q282 39 259 31" stroke="#c5da79" stroke-width="1.8" stroke-linecap="round"/>
+      <path fill="#ffb98b" d="M331 72C342 76 351 94 346 103C342 111 340 90 329 83C319 76 322 69 331 72Z" opacity=".7"/>
+      <g fill="#ffd29d"><circle cx="337" cy="115" r="1.6"/><circle cx="329" cy="110" r="1.3"/><circle cx="348" cy="124" r="1.2"/></g>
+      <!-- The long flaky shell and slits -->
+      <path fill="#93411e" d="M110 109L223 74Q254 66 278 82C303 97 311 126 316 147Q328 163 305 172L198 204Q145 214 104 202Z"/>
+      <path fill="url(#crust)" d="M104 112C136 100 182 84 225 73C269 61 302 92 311 124L317 145C319 154 307 159 293 163L191 194Z"/>
+      <path fill="#fbb352" d="M180 169C221 155 246 153 276 140Q293 132 310 130Q286 142 246 153L189 175Z"/>
+      <path fill="#fda747" d="M200 177C218 168 231 171 251 160Q281 155 314 140Q310 147 285 153C264 162 257 160 241 170L193 184Z"/>
+      <path fill="#df7027" d="M197 188L233 178Q244 178 252 172C271 164 300 164 319 150Q319 160 309 164L263 176L199 196Z"/>
+      <path fill="#ffa541" d="M212 191L245 180L279 173L245 185Z"/>
+      <path fill="#ffd887" d="M111 111C140 98 186 84 224 73C262 63 286 81 303 105Q270 99 234 117L184 136Z"/>
+      <path fill="#fff0c1" d="M123 107Q139 99 164 92L190 83L211 79Q230 67 247 71L257 71L274 79L289 90L279 89L271 93L259 91L251 99L226 101L216 107L204 105L184 115L171 112L165 117Z"/>
+      <path fill="#fff9e5" d="M133 103L168 90L179 90L199 82L210 80Q245 62 273 78L249 77L236 82L223 82L202 91L194 90L164 101Z"/>
+      <use href="#vent" transform="translate(171 97) rotate(5)"/>
+      <use href="#vent" transform="translate(204 86) rotate(5)"/>
+      <use href="#vent" transform="translate(237 77) rotate(5) scale(.95)"/>
+      <path d="M99 118Q167 84 236 70C284 67 301 100 311 127Q278 119 231 139L169 159Z" fill="url(#sugar)"/>
+      <!-- Cut face: pastry, cinnamon, pieces of apple and raisins -->
+      <path d="M77 179C70 159 82 128 96 114C111 101 130 96 149 101C181 106 196 130 205 156L211 175Q220 198 201 203Q159 211 115 205L89 203Q65 197 77 179Z" fill="#a95121"/>
+      <path d="M79 178C73 148 90 114 112 106C143 93 176 110 192 137Q207 162 208 183Q211 202 189 200L101 201Q70 200 79 178Z" fill="url(#pastry)"/>
+      <path d="M82 170C83 121 116 96 151 110Q127 106 116 117Q92 127 82 170Z" fill="#fff0ba"/>
+      <path d="M91 166C91 132 111 115 135 114C169 113 190 145 196 171C202 196 182 193 164 193L108 193Q86 192 91 166Z" fill="#b55e23"/>
+      <path d="M97 172C95 148 107 123 135 122C165 121 183 143 190 171Q196 189 174 188L113 188Q95 189 97 172Z" fill="url(#filling)"/>
+      <path d="M111 185Q95 160 120 144C141 130 172 145 170 167Q168 186 146 182C132 179 131 160 147 158" stroke="#b45b24" stroke-width="6.7" stroke-linecap="round"/>
+      <path d="M108 184C101 153 127 138 148 145Q167 151 163 168" stroke="#ffe2a0" stroke-width="4" stroke-linecap="round"/>
+      <g fill="#fff0b0" stroke="#eaa34b" stroke-width="1.4" stroke-linejoin="round">
+        <path d="M110 140L124 128L129 137L117 143Z"/><path d="M141 125Q153 125 160 133L152 140L138 135Z"/>
+        <path d="M170 144L182 157L174 165L163 148Z"/><path d="M121 167L133 178L125 187L115 180Z"/><path d="M126 155L143 150L134 161L122 164Z"/>
+        <path d="M143 166L155 160L160 171Q151 179 144 174Z"/><path d="M173 177L185 173L186 183L169 185Z"/>
+      </g>
+      <g fill="#793822"><ellipse cx="105" cy="152" rx="4.3" ry="5.4"/><ellipse cx="133" cy="131" rx="4" ry="3.4"/><ellipse cx="164" cy="139" rx="4.5" ry="3.8"/><ellipse cx="118" cy="160" rx="3.5" ry="4.6"/><ellipse cx="179" cy="169" rx="4.5" ry="3.4"/><ellipse cx="135" cy="185" rx="3.9" ry="3.3"/></g>
+      <path d="M85 189Q104 200 145 197T202 194" stroke="#ffcf74" stroke-width="3" stroke-linecap="round"/>
+      <g fill="#ce7b31"><path d="M217 201l10-6 7 5-9 4Z"/><path d="M238 190l6-3 3 6-7 1Z"/><path d="M262 196l10-7 5 5-9 6Z"/><path d="M60 187l8-5 5 7-10 1Z"/></g>
+      <path fill="#ffcf68" d="M217 200l9-7 6 6-9 2ZM262 195l9-7 5 5-10 4Z"/>
+      <!-- Confirmation seal -->
+      <circle cx="327" cy="183" r="43" fill="#442312" opacity=".11"/>
+      <circle cx="327" cy="179" r="43" fill="var(--paper)"/>
+      <circle cx="327" cy="179" r="37.5" fill="url(#check)"/>
+      <path d="M310 179L322 191L345 166" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <h1 id="result">Sign-in successful</h1>
+    <p class="action">You can now close this tab.</p>
+    <div class="next">
+      <svg viewBox="0 0 48 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linejoin="round">
+        <path d="M14 18C27 18 21 7 34 7M14 18C27 18 21 29 34 29"/>
+        <rect x="2" y="13.5" width="13" height="9" rx="2.5"/><rect x="33" y="2.5" width="13" height="9" rx="2.5"/><rect x="33" y="24.5" width="13" height="9" rx="2.5"/>
+      </svg>
+      <p>In <strong>Node-RED</strong>, wait for your Alexa node to show <code>ready</code>.</p>
+    </div>
+  </main>
+</body>
+</html>

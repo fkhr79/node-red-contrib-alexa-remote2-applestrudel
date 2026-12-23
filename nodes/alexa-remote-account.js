@@ -300,6 +300,13 @@ function accountHttpResponse(RED, property, label, req, res) {
 }
 
 module.exports = function (RED) {
+	let proxyCloseWindowHTML;
+	try {
+		proxyCloseWindowHTML = fs.readFileSync(require.resolve('../lib/cookie-success.html'), 'utf8');
+	} catch {
+		RED.log.warn('Applestrudel: could not load cookie-success.html. Using the default sign-in page.');
+	}
+
 	function AlexaRemoteAccountNode(input) {
 		RED.nodes.createNode(this, input);
 
@@ -464,6 +471,7 @@ module.exports = function (RED) {
 
 			switch (this.authMethod) {
 				case 'proxy':
+					if (proxyCloseWindowHTML) config.proxyCloseWindowHTML = proxyCloseWindowHTML;
 					config.proxyOnly = true; // should not matter					
 
 					let cookieData;

@@ -100,6 +100,38 @@ function cachedEcho(t, owner) {
 	});
 }
 
+test('proxy sign-in shows an English success page while the account is still starting', async t => {
+	const { owner, init, devices } = fixture(t, { name: 'Private account', acceptLanguage: 'de-DE' });
+	await init('fresh').input({});
+	const page = owner.alexa._options.proxyCloseWindowHTML;
+	assert.equal(owner.state.code, 'INIT_PROXY');
+	await devices();
+	assert.match(page, /<html lang="en">/);
+	assert.match(page, /Sign-in successful/);
+	assert.match(page, /You can now close this tab/);
+	assert.match(page, /Node-RED.*wait for .*ready/);
+	assert.doesNotMatch(page, /Private account|<script\b|<form\b/i);
+});
+
+test('an unreadable success page does not prevent account registration or sign-in', async t => {
+	const fs = require('node:fs');
+	const page = require.resolve('../lib/cookie-success.html');
+	const read = fs.readFileSync;
+	t.mock.method(fs, 'readFileSync', (file, ...args) => {
+		if (file === page) throw new Error('unreadable');
+		return read(file, ...args);
+	});
+	const warnings = [];
+	const { owner, init, devices } = fixture(t, {}, RED => registerAccount({
+		...RED, log: { warn: message => warnings.push(message) },
+	}));
+	await init('fresh').input({});
+	await devices();
+	assert.equal(owner.state.code, 'READY');
+	assert.equal(warnings.length, 1);
+	assert.equal(owner.alexa._options.proxyCloseWindowHTML, undefined);
+});
+
 test('Initialise accepts a saved result, Fresh ignores it, and both wait for devices', async t => {
 	const { owner, starts, init, devices } = fixture(t);
 	for (const [option, generation] of [['initialise', 1], ['fresh', 2]]) {
