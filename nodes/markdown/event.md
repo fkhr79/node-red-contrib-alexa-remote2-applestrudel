@@ -5,6 +5,7 @@ Turn **Events** on in **Alexa Account** to receive push events. For **Device Act
 ### **Outputs**
  - **payload**
    - the event payload
+   - **Do Not Disturb** identifies the device by `deviceSerialNumber` and `deviceType`. `msg.payload.enabled` is `true` when Do Not Disturb turns on and `false` when it turns off.
 
 ---
 

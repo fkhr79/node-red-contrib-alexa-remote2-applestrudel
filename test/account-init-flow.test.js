@@ -224,6 +224,82 @@ test('Refresh switches event delivery to the new client exactly once; Reset stop
 	assert.deepEqual(event.sent, [{ payload: { volume: 1 } }, { payload: { volume: 3 } }]);
 });
 
+test('DND events reach each active flow once across Update, push reinitialisation, Refresh and close', async t => {
+	const { owner, starts, init, devices } = fixture(t);
+	const start = init('initialise'), update = init('update'), refresh = init('refresh');
+	const stateListeners = owner.emitter.listenerCount('state');
+	const events = ['ws-dnd-state-change', 'ws-unknown-command', 'command'];
+	const listenerCounts = client => events.map(event => client.listenerCount(event));
+	const nodes = events.map(event => mount(t, 'event', owner, { event }));
+	const [dnd, unknown, raw] = nodes;
+
+	function connect() {
+		// Use the real push dispatcher but stop before it opens a connection.
+		owner.alexa.updateApiBearerToken = () => {};
+		owner.alexa.initPushConnection();
+		return owner.alexa.alexahttp2Push;
+	}
+
+	function change(push, deviceSerialNumber, enabled, recipients = nodes) {
+		const command = 'PUSH_DND_STATE_CHANGE';
+		const dopplerId = { deviceSerialNumber, deviceType: 'Echo' };
+		const payload = { destinationUserId: 'user', dopplerId, enabled };
+		push.emit('command', command, structuredClone(payload));
+		// Drain each output so a missing or duplicate message fails at this step.
+		function check(node, value) {
+			assert.deepEqual(node.sent.splice(0), recipients.includes(node) ? [{ payload: value }] : []);
+		}
+		check(dnd, { destinationUserId: 'user', ...dopplerId, enabled });
+		check(unknown, command);
+		check(raw, { command, payload });
+	}
+
+	await start.input({});
+	await devices();
+	assert.equal(owner.state.code, 'READY');
+	const original = owner.alexa;
+	const first = connect();
+	assert.deepEqual(listenerCounts(original), [2, 1, 1]);
+	change(first, 'A', true);
+	await update.input({});
+	assert.equal(owner.state.code, 'UPDATE');
+	change(first, 'A', false);
+	await devices();
+	assert.equal(owner.state.code, 'READY');
+	assert.equal(owner.alexa, original);
+	change(first, 'A', true);
+
+	const next = connect();
+	assert.notEqual(next, first);
+	assert.equal(first.listenerCount('command'), 0);
+	change(first, 'A', false, []);
+	change(next, 'B', false);
+
+	await refresh.input({});
+	await devices();
+	assert.equal(owner.state.code, 'READY');
+	assert.equal(starts.length, 2);
+	assert.notEqual(owner.alexa, original);
+	assert.deepEqual(listenerCounts(original), [0, 0, 0]);
+	assert.equal(next.listenerCount('command'), 0);
+	change(next, 'B', true, []);
+	const current = connect();
+	assert.deepEqual(listenerCounts(owner.alexa), [2, 1, 1]);
+	change(current, 'B', true);
+
+	dnd.close();
+	assert.deepEqual(listenerCounts(owner.alexa), [1, 1, 1]);
+	change(current, 'B', false, [unknown, raw]);
+	unknown.close();
+	raw.close();
+	owner.setState('READY');
+	change(current, 'A', false, []);
+	assert.equal(owner.emitter.listenerCount('state'), stateListeners);
+	// Only the compatibility listener forwarding DND to Unknown Command remains.
+	assert.deepEqual(listenerCounts(owner.alexa), [1, 0, 0]);
+	assert.deepEqual([start, update, refresh, ...nodes].flatMap(node => node.errors), []);
+});
+
 test('a device request timeout during Auto Init is reported once and manual start recovers', async t => {
 	const { owner, errors, init, devices, timeout } = fixture(t, { autoInit: 'on' });
 	const node = init('initialise');
