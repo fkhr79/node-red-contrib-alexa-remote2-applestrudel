@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mount } = require('./helpers/flow');
+const { setImmediate } = require('node:timers/promises');
+const { account, mockHttp, mount } = require('./helpers/flow');
 
 function routine(t, owner, routineNode) {
 	owner.locale = 'en-GB';
@@ -14,10 +15,101 @@ function routine(t, owner, routineNode) {
 		if (typeof args[0] === 'boolean') args.shift();
 		return request(...args);
 	};
-	// The flow helper has no Node-RED log sink. Stub only this node's logger.
-	t.mock.method(require('../lib/common'), 'nodeGetLogCb', () => () => {}, { times: 1 });
 	return mount(t, 'routine', owner, { routineNode });
 }
+
+for (const reply of [{ statusCode: 404 }, { statusCode: 502, text: '<html>Bad Gateway</html>' }, { statusCode: 204 }]) {
+	test(`Wait reports the preview result exactly once for HTTP ${reply.statusCode}`, async t => {
+		const owner = account();
+		const node = routine(t, owner, { type: 'wait', payload: { time: 1 } });
+		mockHttp(t, owner, reply);
+		const msg = { topic: 'wait' };
+		await node.input(msg);
+		assert.equal(owner.requests.length, 1);
+		const { method, url, body } = owner.requests[0];
+		assert.equal(method, 'POST');
+		assert.equal(url, '/api/behaviors/preview');
+		assert.equal(JSON.parse(body.sequenceJson).startNode.operationPayload.waitTimeInSeconds, 1);
+		if (reply.statusCode === 204) {
+			assert.deepEqual(node.sent, [{ topic: 'wait', payload: { success: true } }]);
+			assert.deepEqual(node.errors, []);
+			assert.equal(node.statuses.at(-1).fill, 'green');
+		} else {
+			assert.deepEqual(node.sent, []);
+			assert.deepEqual(node.errors, ['Alexa Routine → Wait: no body']);
+			assert.equal(node.errorInputs[0], msg);
+			assert.equal(node.statuses.at(-1).fill, 'red');
+		}
+	});
+}
+
+for (const reply of [{ statusCode: 503 }, { statusCode: 429, text: '{"message":"Too many requests"}' }]) {
+	test(`an existing Routine retries HTTP ${reply.statusCode} once before reporting success`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const owner = account();
+		const node = routine(t, owner, { type: 'wait', payload: { time: 1 } });
+		mockHttp(t, owner, reply, { statusCode: 204 });
+		await node.input({});
+		assert.equal(owner.requests.length, 1);
+		assert.deepEqual(node.sent, []);
+		assert.deepEqual(node.errors, []);
+		t.mock.timers.runAll();
+		await setImmediate();
+		assert.equal(owner.requests.length, 2);
+		assert.deepEqual(owner.requests[1], owner.requests[0]);
+		assert.deepEqual(node.sent, [{ payload: { success: true } }]);
+		assert.deepEqual(node.errors, []);
+	});
+}
+
+test('a socket error followed by close reaches Catch once without connection details', async t => {
+	const owner = account();
+	const node = routine(t, owner, { type: 'wait', payload: { time: 1 } });
+	mockHttp(t, owner, Object.assign(new Error('private connection details'), { code: 'ECONNRESET' }));
+	const msg = { payload: false, topic: 'wait' };
+	await node.input(msg);
+	assert.deepEqual(node.errors, ['Alexa Routine → Wait: ECONNRESET']);
+	assert.equal(node.errorInputs[0], msg);
+	assert.equal(node.statuses.at(-1).fill, 'red');
+	assert.deepEqual(node.sent, []);
+});
+
+test('an exhausted rate-limit retry reports one error without the response text', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const owner = account();
+	const node = routine(t, owner, { type: 'wait', payload: { time: 1 } });
+	const reply = { statusCode: 429, text: '{"message":"Too many requests: private detail"}' };
+	mockHttp(t, owner, reply, reply);
+	const msg = { topic: 'wait', payload: 0 };
+	await node.input(msg);
+	assert.deepEqual(node.errors, []);
+	t.mock.timers.runAll();
+	await setImmediate();
+	assert.equal(owner.requests.length, 2);
+	assert.deepEqual(node.errors, ['Alexa Routine → Wait: Request failed']);
+	assert.equal(node.errorInputs[0], msg);
+	assert.equal(node.statuses.at(-1).fill, 'red');
+	assert.deepEqual(node.sent, []);
+});
+
+test('Custom keeps single device fields intact for Catch, including nested steps', async t => {
+	const owner = account();
+	const node = routine(t, owner, { type: 'custom', payload: { type: 'msg', value: 'payload' } });
+	const children = [
+		{ type: 'speak', payload: { devices: 'A', type: 'regular', text: 'Hello' } },
+		{ type: 'speakAtVolume', payload: { device: 'B', type: 'regular', text: 'Hello', volume: 15 } },
+		{ type: 'volume', payload: { devices: 'A', value: 10 } },
+	];
+	const msg = { topic: 'custom', payload: { type: 'node', payload: { type: 'serial', children } } };
+	const original = structuredClone(msg);
+	mockHttp(t, owner, { statusCode: 200, text: '{"volume":20}' }, { statusCode: 404 });
+	await node.input(msg);
+	assert.equal(owner.requests.at(-1).url, '/api/behaviors/preview');
+	assert.deepEqual(node.errors, ['Alexa Routine → Custom: no body']);
+	assert.equal(node.errorInputs[0], msg);
+	assert.deepEqual(msg, original);
+	assert.deepEqual(node.sent, []);
+});
 
 function speakAtVolume(t, owner, devices = ['A', 'B']) {
 	return routine(t, owner, {

@@ -455,7 +455,15 @@ module.exports = function (RED) {
 
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
-			config.logger = this.debugCb;
+			// The HTTP logger includes paths, request data and response bodies. Keep only
+			// status codes and fixed diagnostics; never associate a log with a pending input.
+			config.logger = line => {
+				if (typeof line !== 'string' || line.startsWith('Alexa-Remote: Sending Request with ')) return;
+				if (!line.startsWith('Alexa-Remote: Response')) return this.debugCb(line);
+				const status = /^Alexa-Remote: Response(?:: Status: | Status |: No body \(code=)([1-5]\d{2})\b/.exec(line);
+				if (status) return this.debugCb(`Alexa-Remote: HTTP ${status[1]}`);
+				if (/^Alexa-Remote: Response: (401 Unauthorized|503 \.\.\. Retrying once|Timeout|Closed)$/.test(line)) this.debugCb(line);
+			};
 			config.refreshCookieInterval = 0;
 			config.proxyLogLevel = 'warn';
 			config.bluetooth = false;

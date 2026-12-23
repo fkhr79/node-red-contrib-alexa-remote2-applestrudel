@@ -1,10 +1,42 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mount } = require('./helpers/flow');
+const { account, mockHttp, mount } = require('./helpers/flow');
 
 function echo(t, owner, option, value) {
 	owner.alexa.deviceByIdExt.set('A', { serialNumber: 'A', accountName: 'Office', deviceType: 'Echo' });
 	return mount(t, 'echo', owner, { config: { option, value: { device: 'A', ...value } } });
+}
+
+test('overlapping Echo requests keep their own action, input and HTTP status', async t => {
+	const owner = account();
+	const node = echo(t, owner, 'get', { what: { type: 'msg', value: 'action' } });
+	const callbacks = [];
+	owner.alexa.httpsGet = (url, callback) => callbacks.push(callback);
+	const player = { action: 'playerInfo', topic: 'first', payload: false };
+	const media = { action: 'media', topic: 'second' };
+	const pending = [node.input(player), node.input(media)];
+	callbacks[1](Object.assign(new Error('no body'), { statusCode: 502 }));
+	callbacks[0](new Error('no body'));
+	await Promise.all(pending);
+	assert.deepEqual(node.errors, ['Alexa Echo → Media: no body (HTTP 502)', 'Alexa Echo → Player Info: no body']);
+	assert.deepEqual(node.errorInputs, [media, player]);
+	assert.deepEqual(node.sent, []);
+	assert.equal(node.statuses.at(-1).fill, 'red');
+});
+
+for (const [action, label] of [['pair', 'Bluetooth Pair'], ['unpair', 'Bluetooth Unpair'], ['disconnect', 'Bluetooth Disconnect'], ['delete', 'Delete']]) {
+	test(`Echo ${label} distinguishes an empty failure from an empty success`, async t => {
+		const owner = account();
+		const node = echo(t, owner, action === 'delete' ? 'delete' : 'bluetooth', { action, gadget: 'speaker' });
+		mockHttp(t, owner, { statusCode: 404 }, { statusCode: 204 });
+		await node.input({});
+		assert.deepEqual(node.sent, []);
+		assert.equal(owner.alexa.deviceByIdExt.has('A'), true);
+		await node.input({});
+		assert.deepEqual(node.errors, [`Alexa Echo → ${label}: no body`]);
+		assert.deepEqual(node.sent, [{ payload: { success: true } }]);
+		assert.equal(owner.alexa.deviceByIdExt.has('A'), action !== 'delete');
+	});
 }
 
 test('notifications are filtered by device, including a successful empty result', async t => {
@@ -51,6 +83,30 @@ test('unknown devices are rejected without sending a request', async t => {
 	assert.deepEqual(node.errors, ['device not found: "missing"']);
 	assert.deepEqual(node.sent, []);
 	assert.deepEqual(owner.requests, []);
+});
+
+for (const [option, label, value] of [['doNotDisturb', 'Do Not Disturb', { enabled: false }], ['alarmVolume', 'Alarm Volume', { volume: 10 }]]) {
+	test(`Echo distinguishes reading and setting ${label} on failure`, async t => {
+		const owner = account();
+		const read = echo(t, owner, 'get', { what: option });
+		const write = echo(t, owner, option, value);
+		mockHttp(t, owner, { statusCode: 404 }, { statusCode: 404 });
+		await read.input({});
+		await write.input({});
+		assert.deepEqual(read.errors, [`Alexa Echo → Get ${label}: no body`]);
+		assert.deepEqual(write.errors, [`Alexa Echo → Set ${label}: no body`]);
+	});
+}
+
+test('an unexpected alarm volume response does not expose the body', async t => {
+	const owner = account();
+	const node = echo(t, owner, 'get', { what: 'alarmVolume' });
+	mockHttp(t, owner, { statusCode: 400, text: '{"message":"private detail"}' });
+	const msg = { topic: 'volume' };
+	await node.input(msg);
+	assert.deepEqual(node.errors, ['Alexa Echo → Get Alarm Volume: unexpected response layout']);
+	assert.equal(node.errorInputs[0], msg);
+	assert.deepEqual(node.sent, []);
 });
 
 test('DND lookup preserves false for the selected device', async t => {

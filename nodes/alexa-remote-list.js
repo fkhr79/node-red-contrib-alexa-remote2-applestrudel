@@ -10,15 +10,15 @@ module.exports = function (RED) {
 
 		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
-			const error = tools.nodeGetErrorCb(this);
-			if(this.account.state.code !== 'READY') return error('account not initialised');
+			if(this.account.state.code !== 'READY') return tools.nodeError(this, 'account not initialised');
 			this.status({ shape: 'dot', fill: 'grey', text: 'sending' });
 			const alexa = this.account.alexa;
 			let config = tools.nodeEvaluateProperties(RED, this, msg, this.config);
 			if (config instanceof Promise) config = await config;
 			if (!current()) return;
-			if(!tools.matches(config, { option: '', value: undefined })) return error(`invalid input: "${JSON.stringify(config)}"`);
+			if(!tools.matches(config, { option: '', value: undefined })) return tools.nodeError(this, `invalid input: "${JSON.stringify(config)}"`);
 			const {option, value} = config;
+			const error = tools.nodeGetRequestErrorCb(this, msg, 'List', option);
 			
 			switch(option) {
 				case 'getLists': 

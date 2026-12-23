@@ -11,12 +11,13 @@ module.exports = function (RED) {
 
 		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
-			const error = tools.nodeGetErrorCb(this);
-			if(this.account.state.code !== 'READY') return error('Account not initialised!');
+			if(this.account.state.code !== 'READY') return tools.nodeError(this, 'Account not initialised!');
 			this.status({ shape: 'dot', fill: 'grey', text: 'sending' });
 			const alexa = this.account.alexa;
 			const option = this.config.option;
 			let value = this.config.value;
+			const subaction = option === 'get' ? value : option === 'forget' ? value?.what : null;
+			const error = tools.nodeGetRequestErrorCb(this, msg, 'Smarthome', option, subaction);
 			const invalid = (what) => error(`invalid input: "${JSON.stringify(what || this.config)}"`);
 
 			switch(option) {
@@ -53,13 +54,13 @@ module.exports = function (RED) {
 					const requests = Array.from(new Set(entities)).map(entity => ({entityType: entity.type, entityId: getIdForQuery(entity)}));
 
 					return alexa.querySmarthomeDevicesExt(requests).then(response => {
-						if(tools.matches(response, {message: ''})) return error(`error response: ${response.message}`);
+						if(tools.matches(response, {message: ''})) throw new Error('Request failed');
 
 						if(!tools.matches(response, { 
 							deviceStates: [{ entity: { entityId: '', entityType: ''}, capabilityStates: ['']}],
 							errors: [{ entity: { entityId: '', entityType: '' }}]
 						})) {
-							return error(`unexpected response layout: "${JSON.stringify(response)}"`);
+							throw new Error('unexpected response layout');
 						}
 
 						const stateById = new Map();
@@ -224,13 +225,13 @@ module.exports = function (RED) {
 					requests = requests.filter(o => o);
 
 					return alexa.executeSmarthomeDeviceActionExt(requests).then(response => {
-						if(tools.matches(response, {message: ''})) return error(`error response: ${response.message}`);
+						if(tools.matches(response, {message: ''})) throw new Error('Request failed');
 
 						if(!tools.matches(response, { 
 							controlResponses: [{ entityId: '' }],
 							errors: [{ entity: { entityId: '', entityType: '' }}]
 						})) {
-							return error(`unexpected response layout: "${JSON.stringify(response)}"`);
+							throw new Error('unexpected response layout');
 						}
 
 						const controlResponseById = new Map();

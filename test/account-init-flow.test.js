@@ -6,7 +6,7 @@ const { setImmediate } = require('node:timers/promises');
 const Remote = require('../lib/alexa-remote-ext');
 const tools = require('../lib/common');
 const registerAccount = require('../nodes/alexa-remote-account');
-const { mount } = require('./helpers/flow');
+const { mockHttp, mount } = require('./helpers/flow');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -127,6 +127,35 @@ for (const [option, action] of [['update', 'updating'], ['refresh', 'refreshing'
 		assert.equal(owner.state.code, 'UNINITIALISED');
 	});
 }
+
+test('HTTP debug keeps status codes but not request paths, data or response bodies', async t => {
+	const { owner, init, devices } = fixture(t);
+	await init('initialise').input({});
+	await devices();
+	const debug = [];
+	owner.debug = line => debug.push(line);
+	const list = mount(t, 'list', owner, {
+		config: { option: 'removeItem', value: { list: 'private-list', item: 'private-item', version: 1 } },
+	});
+	const routine = mount(t, 'routine', owner, {
+		routineNode: { type: 'pushNotification', payload: { text: 'private notification' } },
+	});
+	mockHttp(t, { alexa: owner.alexa, requests: [] },
+		{ statusCode: 409, text: '{"message":"private conflict"}' },
+		{ statusCode: 400, text: 'private error page' },
+		{ statusCode: 200, text: '{"result":"private success"}' },
+		{ statusCode: 204 });
+	await list.input({});
+	await routine.input({});
+	await routine.input({});
+	await routine.input({});
+	assert.deepEqual(list.errors, ['Alexa List → Remove Item: Request failed (HTTP 409)']);
+	assert.deepEqual(routine.errors, ['Alexa Routine → Push Notification: no JSON']);
+	assert.deepEqual(routine.sent.map(m => m.payload), [{ result: 'private success' }, { success: true }]);
+	assert.doesNotMatch(debug.join('\n'), /private|example\.invalid|\/api\/|Sending Request with/);
+	assert.deepEqual(debug.filter(line => line.startsWith('Alexa-Remote: HTTP ')),
+		['Alexa-Remote: HTTP 409', 'Alexa-Remote: HTTP 204']);
+});
 
 test('Update changes the cached Echo result without restarting the account', async t => {
 	const { owner, starts, init, devices } = fixture(t);
