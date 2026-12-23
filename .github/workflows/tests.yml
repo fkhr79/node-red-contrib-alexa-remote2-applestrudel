@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node.js ${{ matrix.node }} / Node-RED 4 and 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - node: "22.18.0"
+            digest: sha256:752ea8a2f758c34002a0461bd9f1cee4f9a3c36d48494586f60ffce1fc708e0e
+          - node: "22.19.0"
+            digest: sha256:4a4884e8a44826194dff92ba316264f392056cbe243dcc9fd3551e71cea02b90
+          - node: "24.24.0"
+            digest: sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install dependencies, then run tests without network access
+        shell: bash
+        env:
+          VERSION: ${{ matrix.node }}
+          IMAGE: node:${{ matrix.node }}-bookworm-slim@${{ matrix.digest }}
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/applestrudel-XXXXXXXX")
+          mkdir "$work/src"
+          git archive HEAD | tar -xf - -C "$work/src"
+          options=(--rm --init --cap-drop ALL --security-opt no-new-privileges
+                   --user "$(id -u):$(id -g)" --env HOME=/tmp --env VERSION
+                   --mount "type=bind,src=$work,dst=/work" --workdir /work/src)
+          docker run "${options[@]}" "$IMAGE" bash .github/ci.sh install
+          docker run "${options[@]}" --network none "$IMAGE" bash .github/ci.sh test
