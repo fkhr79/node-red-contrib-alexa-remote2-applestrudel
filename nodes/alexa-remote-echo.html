@@ -10,27 +10,35 @@
 	<div id="node-input-inputs_div" />
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-echo">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-echo">
+Reads Echo status and controls playback, Bluetooth and volume.
 
-	<p>Interface to Echo features.</p>
-	<hr>
-	<h3><strong>Info</strong></h3>
-	<ul>
-		<li>Echo devices can be referenced by id or name (not case sensitive)</li>
-	</ul>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Inputs
+
+Choose an **Account** and wait for `ready`. Each input triggers the operation under **Select**. Fixed settings need no special payload. The list button next to **Device** switches between the list and an input such as `msg.device`.
+
+Supply the exact serial number or a device name. Name matching ignores case and strips everything except A–Z, a–z and digits. If names look alike, use `serialNumber` from **Get → Device**.
+
+### Outputs
+
+On success, the result replaces `msg.payload`. Other fields such as `msg.topic` are preserved. For **Bluetooth** and **Delete**, HTTP 204 gives `{"success":true}`. An error such as `Alexa Echo → Bluetooth Pair: no body` goes to **Catch** instead of the normal output.
+
+- **Get** returns one device’s data or, where available, a single array for **All Devices** (`ALEXA_ALL_DSN`).
+- **Notifications** always returns an array of alarms, timers and reminders, possibly `[]`.
+- **Media** and **Player Info** require one Echo. **Media** returns the full response; **Player Info** puts `playerInfo` directly in `msg.payload`.
+
+### Details
+
+- **Music command → Volume** sets playback volume. For example, set **Volume** to `msg.payload` and send the number `30`. **Alarm volume** controls a separate level. Both use numbers from `0` to `100`.
+- **Shuffle**, **Repeat** and **Do not disturb** use **Enabled** (`true` or `false`). For **Get → Do Not Disturb** on one Echo, the current setting is in `msg.payload.enabled`.
+- **TuneIn** plays a station by **Guide Id** with **Content Type** set to `station`.
+- **Bluetooth**: select the Echo under **Device**. Under **Gadget**, select a paired accessory or enter its Bluetooth address. If the saved address is not in the list, the editor shows it as text. **Pair / Connect** and **Unpair** use this address. **Disconnect** still expects a string in **Gadget** but ends the Echo’s current connection regardless of that address.
+- **Rename** changes the device name on the account. **Delete** requests deregistration without confirmation. Verify the serial number first.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <style>
@@ -134,6 +142,7 @@
 			return this.name ? 'node_label_italic' : '';
 		},
 		oneditprepare: function () {
+			const editorTip = RED.nodes.getType('alexa-remote-account').editorTip.bind(null, this);
 			console.log('loaded', this.config);
 
 			class EventEmitter {
@@ -349,10 +358,8 @@
 					this.input.typedInput('types', types.concat(['msg', 'flow', 'global', 'jsonata', 'env']));
 				},
 				refresh: function () {
-					// fix display bug
-					const type = this.type();
-					this.type(type === 'msg' ? 'flow' : 'msg');
-					this.type(type);
+					// Switching types to redraw the field can clear flow and global keys.
+					this.input.typedInput('width', '100%');
 				},
 				data: function (data) {
 					if (arguments.length === 0) {
@@ -378,7 +385,8 @@
 					this._on(this.select, {
 						'change': function (event) {
 							event.stopPropagation();
-							this._inputValue(this.select.val());
+							if (this.selectIndex() < 0) return;
+							this._inputValue(this.select.val(), true);
 							this._change();
 						}
 					});
@@ -386,7 +394,8 @@
 					this._on(this.notSelect, {
 						'change': function (event) {
 							event.stopPropagation();
-							this._change();
+							// The list handler publishes the final type and value together.
+							if (!this.selectActive()) this._change();
 						}
 					});
 
@@ -498,8 +507,9 @@
 				_change: function () {
 					this.element.trigger('change', this.data());
 				},
-				_inputValue: function (value) {
+				_inputValue: function (value, fromSelect = false) {
 					if (arguments.length === 0) return this.input.arTypedInput('value');
+					if (fromSelect) this.type(this.options.optionType);
 					this.input.arTypedInput('value', value);
 				},
 				selectActive: function (active) {
@@ -507,15 +517,12 @@
 						return this._super(...arguments);
 					}
 
+					if (active) this._selectValue(this.type() === this.options.optionType ? this.value() : '');
 					this._super(...arguments);
-					if (active) this.type(this.options.optionType);
 					this.refresh();
 				},
-				selectActiveMaybe: function (active) {
-					if (active && this.type() !== this.options.optionType) return;
-					return this.selectActive(...arguments);
-				},
 				choose: function () {
+					// Only literal inputs can match or default to a list entry.
 					const type = this.input.arTypedInput('type');
 					type === this.options.optionType ? this._super(...arguments) : this.selectActive(false);
 				},
@@ -851,14 +858,14 @@
 							].includes(value);
 							const options = hasAll ? [['ALEXA_ALL_DSN', '&#xf0ac;  All Devices']].concat(loader.devices) : loader.devices;
 							device.arTypedInputOrSelect('selectOptions', options);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!device.arTypedInputOrSelect('value') && loader.success) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.success && options.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						what.on('change', updateDevice);
 						updateDevice();
 
 						arFormRow(what, 'What', 'fa fa-question-circle').appendTo(this);
+						editorTip(what, value => 'get_' + value).appendTo(this);
 						arFormRow(device, 'Device', 'fa fa-circle-o').appendTo(this);
 						
 						return () => ({ 
@@ -884,8 +891,7 @@
 						const device = arTypedInputOrSelect(data.device);
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!device.arTypedInputOrSelect('value') && loader.success) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -913,6 +919,7 @@
 						what.on('change', () => inputGroups.arInputGroups('group', what.arSelect('value')));
 
 						arFormRow(what, 'What', 'fa fa-question-circle').appendTo(this);
+						editorTip(what, value => 'command_' + value).appendTo(this);
 						arFormRow(device, 'Device', 'fa fa-circle-o').appendTo(this);
 						inputGroups.appendTo(this);
 
@@ -923,6 +930,8 @@
 						});
 					},
 					bluetooth: function(data) {
+						const newDevice = !data || data.device === undefined;
+						const newGadget = !data || data.gadget === undefined;
 						data = template(data, {action: {type: 'str', value: 'pair'}, device: {type: 'str', value: ''}, gadget: {type:'str', value:''}});
 
 						const action = arTypedInputOrSelect(data.action, [
@@ -933,20 +942,20 @@
 						
 						const device = arTypedInputOrSelect(data.device);
 						const updateDevice = () => {
-							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!device.arTypedInputOrSelect('value') && loader.success) device.arTypedInputOrSelect('selectSomething');
+							const devices = loader.devices || [];
+							device.arTypedInputOrSelect('selectOptions', devices);
+							device.arTypedInputOrSelect('choose', newDevice && devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
 
-						const gadget = arTypedInputOrSelect(data.bluetooth);
+						const gadget = arTypedInputOrSelect(data.gadget);
 						const updateBluetooth = () => {
-							const id = device.arTypedInputOrSelect('value');
-							const bluetoothDevices = loader.bluetoothDevicesById[id] || [];
+							const { type, value } = device.arTypedInputOrSelect('data');
+							const paired = type === 'str' && loader.bluetoothDevicesById?.[value];
+							const bluetoothDevices = Array.isArray(paired) ? paired : [];
 							gadget.arTypedInputOrSelect('selectOptions', bluetoothDevices);
-							gadget.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!gadget.arTypedInputOrSelect('value') && loader.success) gadget.arTypedInputOrSelect('selectSomething');
+							gadget.arTypedInputOrSelect('choose', newGadget && bluetoothDevices.length > 0);
 						}
 						loader.listen('change', gadget, updateBluetooth);
 						device.on('change', updateBluetooth);
@@ -955,6 +964,10 @@
 						arFormRow(device, 'Device', 'fa fa-circle-o').appendTo(this);
 						arFormRow(gadget, 'Gadget', 'fa fa-bluetooth').appendTo(this);
 						arFormRow(action, 'Action', 'fa fa-bolt').appendTo(this);
+						editorTip(action, () => {
+							const { type, value } = action.arTypedInputOrSelect('data');
+							return type === 'str' && ['pair', 'unpair', 'disconnect'].includes(value) ? 'bluetooth_' + value : 'bluetooth_dynamic';
+						}).appendTo(this);
 
 						return () => ({
 							action: action.arTypedInputOrSelect('data'), 
@@ -968,8 +981,7 @@
 						const device = arTypedInputOrSelect(data.device);
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!device.arTypedInputOrSelect('value') && loader.success) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -987,8 +999,7 @@
 						const device = arTypedInputOrSelect(data.device);
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if(!device.arTypedInputOrSelect('value')) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -1006,8 +1017,7 @@
 
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if (!device.arTypedInputOrSelect('value')) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -1030,8 +1040,7 @@
 
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if (!device.arTypedInputOrSelect('value')) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -1052,8 +1061,7 @@
 
 						const updateDevice = () => {
 							device.arTypedInputOrSelect('selectOptions', loader.devices);
-							device.arTypedInputOrSelect('selectActiveMaybe', loader.success);
-							if (!device.arTypedInputOrSelect('value')) device.arTypedInputOrSelect('selectSomething');
+							device.arTypedInputOrSelect('choose', loader.devices.length > 0);
 						}
 						loader.listen('change', device, updateDevice);
 						updateDevice();
@@ -1078,14 +1086,16 @@
 				['alarmVolume',		'&#xf0f3; Alarm volume'],
 			]);
 			arFormRow(select, 'Select', 'fa fa-sort').insertBefore(inputs);
+			editorTip(select).insertBefore(inputs);
 			const divider = $('<hr>').css({ margin: '12px 0px' }).insertBefore(inputs);
 			const info = arTips().insertBefore(inputs);
+			const accountHint = this._('tips.unavailable');
 
 			select.on('change', () => inputs.arInputGroups('group', select.arSelect('value')));
 
 			function updateInfo() {
 				if(!loader.success) {
-					return info.arTips('show', '<b>Note:</b> Select an initialised account first to be able to select from a list of devices!');
+					return info.text(accountHint).show();
 				}
 
 				const value = select.arSelect('value');

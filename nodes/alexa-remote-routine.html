@@ -10,109 +10,93 @@
 	<div id="node-input-routineNode_div" />
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-routine">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-routine">
+Runs an Alexa action, a saved routine or a sequence of steps when a message arrives.
 
-	<p>Emulates Alexa Routine behaviour.</p>
-	<hr>
-	<h3><strong>Info</strong></h3>
-	<ul>
-		<li>
-			<p>Echo devices can be referenced by id or name (not case sensitive)</p>
-		</li>
-		<li>
-			<p>Announcement and SSML speak options will speak to all devices if you don't specify any device (does not work with
-				<em>Speak At Volume</em>)</p>
-		</li>
-		<li>
-			<p><strong>Speak At Volume</strong> or <strong>Volume</strong> with the <em>Add</em> mode can only change the volume
-				if the echo has recently been active playing music!</p>
-		</li>
-		<li>
-			<p><strong>Text Command</strong> allows for sending anything you would otherwise say to Alexa (more details <a href="https://github.com/thorsten-gehrig/alexa-remote-control">here</a>)</p>
-		</li>
-		<li>
-			<p>With the <strong>Custom</strong> option, you can feed in a routine node as js object for completely dynamic
-				routines. The objects can look like this:</p>
-			<ul>
-				<li><code>{ type: 'speak', payload: { type: 'regular', text: 'Hello!', devices: ['My Echo']}</code></li>
-				<li>
-					<code>{ type: 'speakAtVolume', payload: { type: 'regular', text: 'Hello!', volume: 50 devices: ['My Echo']}</code>
-					<ul>
-						<li>type: <code>regular</code>, <code>ssml</code>, <code>announcement</code></li>
-						<li>devices: string or array, can be falsy to send to all devices (only for type speak with announcement or
-							ssml type)</li>
-					</ul>
-				</li>
-				<li><code>{ type: 'stop', payload: { devices: ['My Echo']}</code></li>
-				<li><code>{ type: 'stop', payload: { devices: ['My Echo']}</code></li>
-				<li><code>{ type: 'prompt', payload: { type: 'goodMorning', devices: ['My Echo']}</code>
-					<ul>
-						<li>prompt: <code>goodMorning</code>, <code>weather</code>, <code>traffic</code>, <code>flashBriefing</code>,
-							<code>singSong</code>, <code>joke</code>, <code>tellStory</code>, <code>calendarToday</code>,
-							<code>calendarTomorrow</code>, <code>calendarNext</code>, <code>funFact</code>, <code>cleanUp</code>,
-							<code>imHome</code></li>
-					</ul>
-				</li>
-				<li><code>{ type: 'phrase', payload: { category: 'confirmations', devices: ['My Echo']}</code>
-					<ul>
-						<li>category: <code>birthday</code>, <code>compliments</code>, <code>confirmations</code>,
-							<code>goodbye</code>, <code>goodmorning</code>, <code>goodnight</code>, <code>iamhome</code></li>
-					</ul>
-				</li>
-				<li><code>{ type: 'volume', payload: { value: 50, devices: ['My Echo']}</code>
-					<ul>
-						<li>value 0..100</li>
-					</ul>
-				</li>
-				<li>
-					<code>{ type: 'music', payload: { provider: 'AMAZON_MUSIC', search: '', device: 'My Echo', duration: 300}</code>
-					<ul>
-						<li>provider: <code>AMAZON_MUSIC</code>, <code>TUNEIN</code>, <code>CLOUDPLAYER</code>, <code>SPOTIFY</code>
-						</li>
-						<li>duration is optional</li>
-					</ul>
-				</li>
-				<li><code>{ type: 'wait', payload: { time: 3 }</code>
-					<ul>
-						<li>time in seconds</li>
-					</ul>
-				</li>
-				<li><code>{ type: 'smarthome', payload: { entity: 'Lamp', action: 'setColor', value: '#FF00FF' }</code>
-					<em>(seconds)</em>
-					<ul>
-						<li>entity can be an id or name (case insensitive)</li>
-						<li>action: <code>turnOn</code>, <code>turnOff</code>, <code>setColor</code>,
-							<code>setColorTemperature</code>, <code>setBrightness</code>, <code>setPercentage</code>,
-							<code>lockAction</code>, <code>setTargetTemperature</code></li>
-					</ul>
-				</li>
-				<li><code>{ type: 'routine', payload: { routine: 'hello' }</code>
-					<ul>
-						<li>routine can be an id or utterance (case insensitive)</li>
-					</ul>
-				</li>
-				<li><code>{ type: 'pushNotification', payload: { text: 'Hello from Node-RED!', title: 'Node-RED' }</code></li>
-				<li><code>{ type: 'node', payload: { type: 'serial', children: [ { type: 'speak', payload: {...}}] }</code>
-					<ul>
-						<li>type: <code>serial</code>, <code>parallel</code></li>
-					</ul>
-				</li>
-			</ul>
-		</li>
-	</ul>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Inputs
+
+Select an **Account** and wait for `ready`. With fixed settings, any message works. Try **Speak → Regular** with `Hello World!` in **Text** and one Echo under **Devices**. Connect an **Inject** node, click **Deploy** and trigger **Inject** once.
+
+To speak a different string each time, set **Text** to `msg.payload` (type `msg`, property `payload`). Typed fields also support flow and global context, JSONata and environment variables.
+
+Use the list button next to **Devices** to enter a name, a serial number or an array of either. Names are case-insensitive. Use exact serial numbers for similar names.
+
+### Outputs
+
+On success, the node sends the input message once and replaces `msg.payload` with the response. Other fields such as `msg.topic` remain. HTTP 204 gives `{"success":true}`. This confirms the request, not that every step finished. The output does not contain a spoken answer.
+
+An unknown Echo or invalid step prevents the entire sequence from being sent. Use **Catch** for errors. For example, `Alexa Routine → Custom: no body` is a failed request. The original `msg.payload` is available on **Catch**, not on the normal output.
+
+### Details
+
+**Check the targets.** With **Speak → Announcement** or **Speak → SSML**, an empty **Devices** list (`[]`) targets **all devices on the account**. **Regular** reads plain text; **SSML** accepts speech markup for effects such as pauses. With `[]`, **Speak → Regular**, **Speak At Volume** and **Text Command** are skipped. Used alone, a skipped step gives a `no devices` warning and no output.
+
+**Volume.** **Set** specifies a level from 0 to 100. **Add** takes a number such as `10` or `-10` and limits the result to 0–100. **Volume → Add** and **Speak At Volume** look up each Echo’s starting level before sending the sequence. Later steps in the same message reuse that level. If no level was returned, the next step that needs it asks again.
+
+- **Speak At Volume** adds a step to restore known levels after speech. If the media data contains no volume, speech still plays at the existing level, but **Volume → Add** skips that Echo.
+- Recent music playback can make the volume available. If the lookup itself fails, the whole sequence is canceled.
+
+**Combine steps.** Use **Node → Serial** for list order and **Node → Parallel** to start steps together. Drag to reorder steps or nest another **Node**. **Wait** pauses the serial sequence for the specified number of seconds. It is not a delay node for the flow.
+
+**Custom** reads one step object from `msg.payload` by default. Alternatively, select JSON and enter the object directly. Supply actual values, not a JSON string or field definitions. For multiple steps, set `type` to `node` and put complete steps in `payload.children`.
+
+Here **Sound** plays a chime while **Push Notification** sends text to the Alexa app. After **Wait** (three seconds), **Speak** reads the text aloud. Replace `Kitchen` with an Echo on the account.
+
+```json
+{"type": "node", "payload": {
+  "type": "serial",
+  "children": [
+    {"type": "node", "payload": {
+      "type": "parallel",
+      "children": [
+        {"type": "sound", "payload": {
+          "sound": "amzn_sfx_doorbell_01",
+          "devices": ["Kitchen"]
+        }},
+        {"type": "pushNotification", "payload": {
+          "text": "Someone is at the door.",
+          "title": "Node-RED"
+        }}
+      ]
+    }},
+    {"type": "wait", "payload": {"time": 3}},
+    {"type": "speak", "payload": {
+      "type": "regular",
+      "text": "Someone is at the door.",
+      "devices": ["Kitchen"]
+    }}
+  ]
+}}
+```
+
+**More steps for Custom.** Each object works as a separate step. Adapt the targets, provider and routine to the account.
+
+- **Speak At Volume** and **Speak** use `regular`, `announcement` or `ssml` in `payload.type`.
+  `{"type": "speakAtVolume", "payload": {"type": "regular", "text": "Hello!", "mode": "set", "volume": 50, "devices": ["Kitchen"]}}`
+- **Text Command** treats the text as a voice command instead of reading it aloud.
+  `{"type": "textCommand", "payload": {"text": "What’s the weather?", "devices": ["Kitchen"]}}`
+- **Stop** ends playback, not the sequence. **All Devices** targets the whole account.
+  `{"type": "stop", "payload": {"devices": ["Kitchen"]}}`
+- **Prompt** uses `payload.type`: `goodMorning`, `goodNight`, `weather`, `traffic`, `flashBriefing`, `singSong`, `joke`, `tellStory`, `calendarToday`, `calendarTomorrow`, `calendarNext`, `funFact`, `cleanUp`, `imHome`.
+  `{"type": "prompt", "payload": {"type": "goodMorning", "devices": ["Kitchen"]}}`
+- **Phrase** picks a random phrase from `payload.category`: `birthday`, `compliments`, `confirmations`, `goodbye`, `goodmorning`, `goodnight`, `iamhome`.
+  `{"type": "phrase", "payload": {"category": "confirmations", "devices": ["Kitchen"]}}`
+- **Volume** uses `value`, not `volume`.
+  `{"type": "volume", "payload": {"value": 50, "mode": "set", "devices": ["Kitchen"]}}`
+- **Music** takes one Echo or group. Use a provider ID such as `AMAZON_MUSIC`, `TUNEIN`, `CLOUDPLAYER` or `SPOTIFY` only if offered by the account. Alexa validates the search before the sequence is sent. Optional `duration` is in seconds; `0` omits it.
+  `{"type": "music", "payload": {"provider": "AMAZON_MUSIC", "search": "Jazz", "device": "Kitchen", "duration": 300}}`
+- **Smarthome** accepts an entity ID, appliance ID or case-insensitive name. Use an action the target supports, such as `turnOn`, `turnOff`, `setColor`, `setColorTemperature`, `setBrightness`, `setPercentage`, `lockAction` or `setLockState`. A hex color maps to the closest available color name. For `setTargetTemperature`, supply both `value` and `scale` (`celsius` or `fahrenheit`).
+  `{"type": "smarthome", "payload": {"entity": "Lamp", "action": "setColor", "value": "#FF00FF"}}`
+- **Execute Routine** takes an `automationId` or, if the first trigger is a `CustomUtterance`, its voice phrase (case-insensitive). **Device** replaces current-device placeholders, not fixed targets. The saved routine is unchanged.
+  `{"type": "routine", "payload": {"routine": "hello", "device": "Kitchen"}}`
+- For **Launch Skill**, set `type` to `skill`, `payload.skill` to the skill ID and `payload.device` to one Echo.
+
+**Missing list?** If the account is `ready`, run **Alexa Init → Update Cached State** once for the same **Account**, then reopen the node.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <style>
@@ -194,6 +178,7 @@
 			return this.name ? 'node_label_italic' : '';
 		},
 		oneditprepare: function () {
+			const editorTip = RED.nodes.getType('alexa-remote-account').editorTip.bind(null, this);
 			console.log('loaded', this.routineNode);
 
 			class EventEmitter {
@@ -1348,6 +1333,7 @@
 					});
 					this.separator = $('<div>').css({width: 10}).appendTo(rowDiv);
 					this.inputsRight = $('<div>').css({flex: '3', display: 'flex'}).appendTo(rowDiv).arInputGroups().arInputGroups('groups', groups.right);
+					editorTip(this.select).appendTo(this.element);
 					this.inputsBottom = $('<div>').css({marginTop: 12}).appendTo(this.element).arInputGroups().arInputGroups('groups', groups.bottom);
 
 					this.type(this.select.arSelect('value'));
@@ -1357,7 +1343,7 @@
 						return this.select.arSelect('value');
 					}
 
-					this.select.arSelect('value', type);
+					this.select.arSelect('value', type).triggerHandler('alexa-tip-update');
 					this.inputsRight.arInputGroups('group', type);
 					this.inputsBottom.arInputGroups('group', type);
 				},
@@ -1432,10 +1418,11 @@
 				.arRoutineNode('data', this.routineNode);
 
 			const info = arTips().insertBefore(inputs);
+			const accountHint = this._('tips.unavailable');
 
 			function updateInfo() {
 				if (!loader.success) {
-					return info.text('Note: Select an initialised account first to be able to select from a list of devices!').show();
+					return info.text(accountHint).show();
 				}
 
 				const failed = [];

@@ -1,0 +1,24 @@
+{
+	"tips": {
+		"ws-disconnect": "Meldet den Abbruch der Push-Verbindung. Der Wahrheitswert gibt an, ob ein neuer Versuch geplant ist, nicht den Grund des Abbruchs.",
+		"ws-error": "Meldet Fehler der Push-Verbindung, keine Fehler anderer Alexa-Nodes.",
+		"ws-connect": "Signalisiert den Aufbau der Push-Verbindung. Das Ereignis liefert keinen Payload-Wert.",
+		"ws-unknown-message": "Leitet eine unbekannte Push-Nachricht weiter. Ihr Aufbau kann variieren.",
+		"ws-device-connection-change": "connectionState zeigt den Verbindungszustand eines einzelnen Geräts, nicht den des Kontos.",
+		"ws-bluetooth-state-change": "bluetoothEvent bezeichnet den Vorgang, bluetoothEventSuccess zeigt dessen Erfolg am Gerät.",
+		"ws-audio-player-state-change": "audioPlayerState zeigt den Wiedergabestatus, etwa PLAYING oder FINISHED.",
+		"ws-media-queue-change": "Meldet Änderungen an Warteschlange, Reihenfolge oder Wiederholung. Die vollständige Warteschlange wird nicht geliefert.",
+		"ws-media-change": "Kennzeichnet den geänderten Inhalt über mediaReferenceId, nicht über den Titel.",
+		"ws-media-progress-change": "Liefert mediaProgress und mediaLength. Ohne Fortschrittsdaten können beide Werte null sein.",
+		"ws-volume-change": "msg.payload.volume und msg.payload.isMuted melden Lautstärke und Stummschaltung. Auto Query Activities ist dafür nicht nötig.",
+		"ws-dnd-state-change": "msg.payload.enabled ist true bei eingeschaltetem und false bei ausgeschaltetem „Nicht stören“. Mit deviceSerialNumber nach Gerät filtern.",
+		"ws-content-focus-change": "deviceComponent bezeichnet die vom Fokuswechsel betroffene Gerätekomponente.",
+		"ws-equilizer-state-change": "Meldet Bässe, Mitten und Höhen des Geräts in bass, midrange und treble.",
+		"ws-notification-change": "Änderungen an eventType und notificationId erkennen. Vollständige Daten über Alexa Other → Get → Notifications abrufen.",
+		"ws-device-activity": "Im Alexa Account zusätzlich Auto Query Activities einschalten. Nur passende Einträge aus dem Sprachverlauf werden gesendet. Sie können private Inhalte enthalten.",
+		"ws-todo-change": "listId und listItemId kennzeichnen Liste und Eintrag. Den aktuellen Text über Alexa List → Get List Items abrufen.",
+		"ws-unknown-command": "Liefert nur den Befehlsnamen. Aus Kompatibilitätsgründen ist auch PUSH_DND_STATE_CHANGE enthalten.",
+		"command": "Liefert den Push-Befehl samt ursprünglichen Daten. Verbindungsereignisse sind separat. Die Rohdaten vertraulich behandeln.",
+		"events": "Für den Empfang im Alexa Account die Option Events einschalten und auf ready warten."
+	}
+}

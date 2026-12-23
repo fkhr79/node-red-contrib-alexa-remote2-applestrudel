@@ -240,6 +240,248 @@ test('an open editor refreshes its warnings without exposing data or accepting s
 });
 
 // Exercise the real inline editor callbacks without starting Node-RED.
+test('Echo keeps the saved Bluetooth gadget when the device list is unavailable', () => {
+	const html = fs.readFileSync(path.join(__dirname, '../nodes/alexa-remote-echo.html'), 'utf8');
+	const template = html.slice(html.indexOf('function template('), html.indexOf('function inDocument('));
+	const group = html.slice(html.indexOf('bluetooth: function(data)'), html.indexOf('rename: function(data)'));
+	const row = () => ({ appendTo() {} });
+	const { bluetooth } = vm.runInNewContext(`${template}\n({${group}})`, {
+		loader: { success: false, devices: [], bluetoothDevicesById: {}, listen() {} },
+		arFormRow: row, editorTip: row,
+		arTypedInputOrSelect(data = { type: 'str', value: '' }) {
+			return {
+				on() {},
+				arTypedInputOrSelect(method) {
+					if (method === 'value') return data.value;
+					if (method === 'data') return data;
+				},
+			};
+		},
+	});
+	for (const gadget of [{ type: 'str', value: '02:00:00:00:00:02' }, { type: 'msg', value: 'payload.address' }]) {
+		const saved = { action: { type: 'str', value: 'unpair' }, device: { type: 'str', value: 'A' }, gadget };
+		const save = bluetooth(saved);
+		assert.deepEqual(structuredClone(save()), saved);
+	}
+});
+
+test('Echo redraws Bluetooth fields without changing the context type or value', () => {
+	const html = fs.readFileSync(path.join(__dirname, '../nodes/alexa-remote-echo.html'), 'utf8');
+	const widget = html.slice(html.indexOf("$.widget('alexaRemote.arTypedInput',"), html.indexOf("$.widget('alexaRemote.arBaseOrSelect',"));
+	let field;
+	vm.runInNewContext(widget, { $: { widget(name, definition) { field = definition; } } });
+	for (const type of ['flow', 'global']) {
+		field.input = { typedInput(method, value) {
+			if (method === 'type' || method === 'value') {
+				assert.equal(value, undefined, `redrawing ${type} must not set ${method}`);
+				return method === 'type' ? type : 'speaker';
+			}
+		} };
+		field.refresh();
+	}
+});
+
+// Run the Echo widgets and groups with the DOM and Node-RED input stubbed.
+function echoEditor(saved, option = 'bluetooth') {
+	const html = fs.readFileSync(path.join(__dirname, '../nodes/alexa-remote-echo.html'), 'utf8');
+	const section = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+	const loader = Object.assign(new EventEmitter(), {
+		success: false, devices: [], bluetoothDevicesById: {},
+		listen(event, field, fn) { this.on(event, fn); },
+	});
+	const editor = {
+		load(devices, bluetoothDevicesById) {
+			Object.assign(loader, { success: true, devices, bluetoothDevicesById });
+			loader.emit('change');
+		},
+	};
+	class Element extends EventEmitter {
+		css() { return this; }
+		attr() { return this; }
+		addClass() { return this; }
+		html() { return this; }
+		get() { return this; }
+		is() { return this.visible; }
+		show() { this.visible = true; }
+		hide() { this.visible = false; }
+		click(fn) { this.on('click', fn); }
+		trigger(event, data) { this.emit(event, { stopPropagation() {} }, data); }
+		empty() { this.options = []; }
+		append(item) { if (typeof item === 'string') this.options.push({ value: '' }); return this; }
+		appendTo(select) { select.options.push(this); }
+		get selectedIndex() { return this.options.findIndex(o => o.value === this.value); }
+		arSelect(method) { assert.equal(method, 'value'); return this.val(); }
+		val(value) {
+			if (!arguments.length) return this.options && this.selectedIndex <= 0 ? null : this.value;
+			this.value = value;
+			return this;
+		}
+		arTypedInput(method, value) {
+			if (typeof method !== 'string') return this;
+			if (arguments.length === 1) return this[method];
+			this[method] = value;
+			// The type can change before the selected value reaches the input.
+			if (method === 'type') this.trigger('change');
+		}
+		arTypedInputOrSelect(method, ...args) {
+			if (typeof method === 'string') return this.widget[method](...args) ?? this;
+			const { arBaseOrSelect: base, arTypedInputOrSelect: typed } = $.alexaRemote;
+			this.widget = { ...base, ...typed, element: this, options: method,
+				_on(target, handlers) { target.on('change', handlers.change.bind(this)); },
+			};
+			for (const key of ['selectActive', 'choose']) {
+				this.widget[key] = function (...args) {
+					this._super = base[key].bind(this);
+					return typed[key].apply(this, args);
+				};
+			}
+			this.widget._create();
+			return this;
+		}
+	}
+	const $ = () => new Element();
+	$.alexaRemote = {};
+	$.widget = (name, base, definition = base) => { $.alexaRemote[name.split('.')[1]] = definition; };
+	const row = { appendTo() {} };
+	const groups = vm.runInNewContext([
+		section('function template(', 'function inDocument('),
+		section("$.widget('alexaRemote.arBaseOrSelect',", "$.widget('alexaRemote.arInputList',"),
+		section('function arTypedInputOrSelect(', 'function arInputGroups('),
+		'({',
+		section('get: function (data)', 'command: function(data)'),
+		section('bluetooth: function(data)', 'rename: function(data)'),
+		'})',
+	].join('\n'), {
+		$, loader,
+		arSelect(value) { return new Element().val(value); },
+		arFormRow(field, label) { editor[label.toLowerCase()] = field.widget || field; return row; },
+		editorTip(field, key) {
+			const render = () => { editor.tip = key(); };
+			field.on('change', render);
+			render();
+			return row;
+		},
+	});
+	const getData = groups[option](saved);
+	editor.save = () => structuredClone(getData());
+	return editor;
+}
+
+const address = '02:00:00:00:00:02';
+const echoes = [['A', 'Kitchen'], ['B', 'Bedroom']];
+const gadgets = { A: [[address, 'Speaker']], B: [['02:00:00:00:00:03', 'Headphones']] };
+
+test('Echo Get preserves a dynamic device when What changes and only defaults literal targets', () => {
+	for (const type of ['msg', 'flow', 'global', 'env', 'jsonata']) {
+		const editor = echoEditor({ what: 'playerInfo', device: { type: 'str', value: 'A' } }, 'get');
+		editor.load(echoes);
+		const device = { type, value: '' };
+		editor.device.data(device);
+		editor.what.val('device').trigger('change');
+		assert.deepEqual(editor.save(), { what: 'device', device });
+		assert.equal(editor.device.selectActive(), false);
+		editor.device.data({ type, value: 'A' });
+		editor.device.button.trigger('click');
+		editor.what.val('preferences').trigger('change');
+		assert.equal(editor.device.selectActive(), false);
+		assert.deepEqual(editor.save().device, { type, value: 'A' });
+		editor.device.button.trigger('click');
+		editor.device.select.val('ALEXA_ALL_DSN').trigger('change');
+		assert.deepEqual(editor.save().device, { type: 'str', value: 'ALEXA_ALL_DSN' });
+	}
+	const fresh = echoEditor({ what: 'device' }, 'get');
+	fresh.load(echoes);
+	assert.deepEqual(fresh.save().device, { type: 'str', value: 'ALEXA_ALL_DSN' });
+});
+
+test('Echo Bluetooth lists only replace a dynamic input on explicit selection', () => {
+	for (const type of ['msg', 'flow', 'global', 'env', 'jsonata']) {
+		const saved = { device: { type, value: 'A' }, gadget: { type, value: address }, action: { type, value: 'pair' } };
+		const editor = echoEditor(saved);
+		editor.load(echoes, gadgets);
+		for (const name of ['device', 'gadget', 'action']) {
+			const field = editor[name];
+			assert.equal(field.selectActive(), false);
+			field.button.trigger('click');
+			assert.equal(field.selectActive(), true);
+			assert.deepEqual(editor.save()[name], saved[name]);
+			assert.equal(field.selectIndex(), -1, `${type} is not a literal ${name}`);
+			field.select.trigger('change'); // No selectable value at the placeholder.
+			assert.deepEqual(editor.save()[name], saved[name]);
+			field.button.trigger('click');
+			assert.deepEqual(editor.save()[name], saved[name]);
+			assert.equal(editor.tip, 'bluetooth_dynamic');
+			field.button.trigger('click');
+			field.select.val(saved[name].value).trigger('change');
+			assert.equal(field.select.val(), saved[name].value);
+			assert.deepEqual(editor.save()[name], { type: 'str', value: saved[name].value });
+		}
+		assert.equal(editor.tip, 'bluetooth_pair');
+	}
+});
+
+test('Echo Bluetooth reopens the action list at the manually entered action', () => {
+	const editor = echoEditor();
+	const { action } = editor;
+	assert.equal(action.select.val(), 'pair');
+	action.button.trigger('click');
+	action.input.arTypedInput('value', 'unpair');
+	action.input.trigger('change');
+	action.button.trigger('click');
+	assert.equal(action.select.val(), 'unpair');
+	assert.equal(editor.tip, 'bluetooth_unpair');
+	assert.deepEqual(editor.save().action, { type: 'str', value: 'unpair' });
+});
+
+test('Echo defaults a new Bluetooth gadget but preserves an empty Disconnect address', () => {
+	const fresh = echoEditor();
+	fresh.load(echoes, gadgets);
+	assert.deepEqual(fresh.save().gadget, { type: 'str', value: address });
+	assert.equal(fresh.gadget.select.val(), address);
+
+	const saved = {
+		device: { type: 'str', value: 'A' }, action: { type: 'str', value: 'disconnect' }, gadget: { type: 'str', value: '' },
+	};
+	const editor = echoEditor(saved);
+	editor.load(echoes, gadgets);
+	assert.deepEqual(editor.save(), saved);
+	assert.equal(editor.gadget.selectActive(), false);
+	editor.device.select.val('B').trigger('change');
+	assert.deepEqual(editor.save().gadget, saved.gadget);
+});
+
+test('Echo keeps an unmatched Bluetooth address visible across device changes and reloads', () => {
+	const gadget = { type: 'str', value: address };
+	const editor = echoEditor({ device: { type: 'str', value: 'A' }, gadget });
+	editor.load(echoes, gadgets);
+	assert.equal(editor.gadget.selectActive(), true);
+	editor.device.select.val('B').trigger('change');
+	assert.equal(editor.gadget.selectActive(), false);
+	assert.deepEqual(editor.save().gadget, gadget);
+	editor.device.select.val('A').trigger('change');
+	assert.equal(editor.gadget.select.val(), address);
+	for (const options of [{}, { A: [] }, undefined]) {
+		editor.load(echoes, options);
+		assert.equal(editor.gadget.selectActive(), false);
+		assert.deepEqual(editor.save().gadget, gadget);
+	}
+	editor.load([], {});
+	assert.equal(editor.device.selectActive(), false);
+	assert.deepEqual(editor.save().device, { type: 'str', value: 'A' });
+	editor.load(echoes, gadgets);
+	assert.equal(editor.gadget.selectActive(), true);
+	assert.equal(editor.gadget.select.val(), address);
+});
+
+test('Echo does not default the gadget from a dynamic device key matching a serial number', () => {
+	const editor = echoEditor({ device: { type: 'msg', value: 'A' } });
+	editor.load(echoes, gadgets);
+	assert.deepEqual(editor.save().gadget, { type: 'str', value: '' });
+	editor.device.button.trigger('click');
+	editor.device.select.val('B').trigger('change');
+	assert.equal(editor.save().gadget.value, gadgets.B[0][0]);
+});
+
 for (const [editor, source] of [['routine', 'routines'], ['other', 'notifications']]) {
 	const html = fs.readFileSync(path.join(__dirname, `../nodes/alexa-remote-${editor}.html`), 'utf8');
 	const section = (start, end) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));

@@ -1,0 +1,26 @@
+<script type="text/markdown" data-help-name="alexa-remote-account">
+Stellt Anmeldung, Gerätedaten und Ereignisempfang für mehrere Alexa-Nodes bereit.
+
+### Einrichtung
+
+1. In einem Alexa-Node **Account** öffnen und **Proxy** wählen. Unter **This IP** die vom Browser erreichbare Adresse des Node-RED-Rechners ohne Protokoll und Port eintragen. `localhost` bezeichnet den Rechner des Browsers. Für **Port** einen freien Port wählen (Standard `3456`). Den Zugang nur im vertrauenswürdigen Netz erlauben, nie im Internet.
+2. **Service Host**, **Page** und **Language** an den Alexa-Marktplatz anpassen. Beispiele:
+   - Deutschland: `layla.amazon.de`, `amazon.de`, `de-DE`
+   - USA: `pitangui.amazon.com`, `amazon.com`, `en-US`
+   - Großbritannien: `alexa.amazon.co.uk`, `amazon.co.uk`, `en-GB`
+3. Für eine wiederverwendbare Anmeldung pro Konto einen eigenen **File Path** mit Dateinamen wählen. Der private Ordner muss existieren, beschreibbar sein und Neustarts überstehen. Ein vollständiger Pfad ist eindeutig. Ohne Angabe wird keine Proxy-Datei gespeichert. Gespeicherte Proxy-Daten können **Page** überschreiben.
+4. **Auto Init** eingeschaltet lassen, speichern und mit **Deploy** übernehmen. Falls im Node-Status ein Link erscheint, dort anmelden und auf `ready` warten. Bei **Auto Init** = **Off** stattdessen Alexa Init → **Initialise** manuell auslösen.
+5. Zum Test in Alexa Routine → **Speak** → **Regular** einen kurzen Text und genau ein Echo auswählen. Inject mit Alexa Routine verbinden, mit **Deploy** übernehmen und Inject einmal auslösen.
+
+### Einstellungen
+
+- **Refresh** plant nach erfolgreicher Verbindung einen neuen Verbindungsversuch. Angabe in Tagen (Standard `3`), `0` schaltet den Timer aus. Eine gültige Sitzung ist dadurch nicht garantiert. Nach einem Fehler Alexa Init → **Initialise** verwenden. **Reset** stoppt den Timer, behält aber die Datei.
+- **Events** schaltet den Empfang für Alexa Event ein. Nur **Device Activity** benötigt zusätzlich **Auto Query Activities** und damit Abfragen des Sprachverlaufs. **Push Dispatch Host** leer lassen, damit der Server anhand von **Page** gewählt wird.
+- **Language** gilt für Alexa-Anfragen, nicht für den Editor. **"On" Keyword** verbindet bei Musik den Suchtext mit dem Namen einer Multiroom-Gruppe, etwa `auf` oder `on`. **User Agent** nur bei Bedarf für eine abweichende Browserkennung setzen.
+- **Cookie** erwartet ein aktuelles Alexa-Cookie, keine Proxy-Datei. Vertraulich behandeln, siehe [Anleitung](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md). **Email & Password** ist veraltet. Bei wiederholten Anmeldefehlern **Proxy** mit neuem **File Path** verwenden.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

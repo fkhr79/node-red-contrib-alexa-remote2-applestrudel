@@ -1,0 +1,21 @@
+{
+	"tips": {
+		"unavailable": "Für die Auswahl von Geräten, Routinen und Musikanbietern ein Konto wählen und auf ready warten.",
+		"speak": "Für Regular unter Text den Wortlaut und unter Devices mindestens einen Echo angeben. Bei leerer Liste gehen Announcement und SSML an alle Geräte des Kontos.",
+		"speakAtVolume": "Text und Devices angeben, unter Volume einen Zielwert (Set) oder eine Änderung (Add) wählen. Bei bekanntem Ausgangswert gilt die Änderung nur für die Ansage.",
+		"textCommand": "Eine Anfrage wie „Wie wird das Wetter?“ eingeben und unter Devices die Echos auswählen. Alexa verarbeitet den Text auf jedem Echo als Sprachbefehl, statt ihn vorzulesen.",
+		"wait": "Die Wartezeit in Sekunden angeben. Bei Serial beginnt der nächste Schritt später, bei Parallel starten die anderen Zweige ohne Wartezeit.",
+		"stop": "Unter Devices die Geräte für den Wiedergabestopp wählen. All Devices betrifft alle Geräte des Kontos; Stop bricht die Sequenz nicht ab.",
+		"prompt": "Eine Abfrage wie Weather oder Next Event und unter Devices die Echos auswählen. Die Antwort ist auf den Echos zu hören und erscheint nicht am Node-Ausgang.",
+		"phrase": "Eine Kategorie wie Compliments und unter Devices die Ziele wählen. Alexa wählt den Spruch zufällig aus; für festen Wortlaut eignet sich Speak.",
+		"sound": "Den Ton auswählen und unter Devices die Zielgeräte festlegen. Für die dynamische Auswahl die Ton-ID übergeben, etwa amzn_sfx_doorbell_01 für Doorbell 1.",
+		"volume": "Unter Devices die Echos wählen. Unter Mode legt Set die Lautstärke fest (0–100), Add ändert sie um den angegebenen Wert und überspringt Geräte ohne Ausgangswert.",
+		"music": "Einen Echo oder eine Gruppe und den Provider wählen. Unter Search einen Titel, Interpreten oder Sender eingeben, unter Duration optional die Dauer in Sekunden.",
+		"smarthome": "Das Ziel und eine passende Action auswählen. Danach die eingeblendeten Felder ausfüllen, etwa Brightness für eine Lampe oder Scale und Value für einen Thermostaten.",
+		"skill": "Den Skill und unter Device das Zielgerät auswählen. Für den Start per Nachricht die Skill-ID statt des Anzeigenamens übergeben.",
+		"routine": "Eine gespeicherte Routine und unter Device einen Echo wählen. Er ersetzt nur Platzhalter für das aktuelle Gerät, nicht die fest eingestellten Ziele der Routine.",
+		"pushNotification": "Die Nachricht für die Alexa-App des Kontos eingeben. Ohne Angabe unter Title lautet der Titel Node-RED; ein Echo ist nicht erforderlich.",
+		"node": "Schritte hinzufügen und anordnen. Serial führt sie nacheinander aus, Parallel startet sie gemeinsam; für gemischte Abläufe einen weiteren Node einfügen.",
+		"custom": "Ein Objekt mit type und payload übergeben, standardmäßig in msg.payload. Für mehrere Schritte type auf node setzen und die Schritte in payload.children ablegen."
+	}
+}

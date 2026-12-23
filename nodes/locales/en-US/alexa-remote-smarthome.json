@@ -1,0 +1,20 @@
+{
+	"tips": {
+		"unavailable": "To choose devices and groups from a list, select a connected account and wait for ready.",
+		"limit": "Avoid polling. Wait more than five minutes before repeating the same request on this account, even after a failed call.",
+		"get": "Use What to inspect devices, groups and supported commands. To read a current property such as brightness, use Query instead.",
+		"get_devices": "Reads the device inventory from Alexa. Use the applianceId to identify a specific device.",
+		"get_groups": "Reads Alexa’s groups and their members. To read the state of group members, use Query.",
+		"get_entities": "Lists targets for actions and routines. Use entityId to distinguish targets with similar names.",
+		"get_definitions": "Looks up the available action definitions and their parameters. No command is sent to a device.",
+		"get_simplified": "Reads the cached Map of targets, properties and actions by entityId, without contacting Alexa.",
+		"query": "Choose an Appliance / Group and a Property, or use All Properties for a full reading. With no rows, send an array of queries in msg.payload.",
+		"action": "Choose an Appliance / Group, a supported Action and any required value. With no rows, each input sends the commands in the msg.payload array.",
+		"discover": "Any input asks Alexa to search for new devices. After the search, use Get → Devices to check the list.",
+		"forget": "An input message removes entries from the Alexa account, not just the local cache. Check the target before triggering the node.",
+		"forget_device": "Select the single device to remove under Name or Id. Use an ID if names are similar.",
+		"forget_group": "Name or Id identifies the group to remove, not an individual device in it.",
+		"forget_allDevices": "Every input requests removal of ALL smart home devices from this account. No confirmation is shown.",
+		"outputs": "Use one output per item to keep results separate. With fewer outputs, the last sends the remaining successful results as an array in msg.payload."
+	}
+}

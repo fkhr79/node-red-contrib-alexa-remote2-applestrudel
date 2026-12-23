@@ -1,0 +1,24 @@
+{
+	"tips": {
+		"ws-disconnect": "Reports a lost push connection. The payload is a retry flag, not the reason for the disconnect.",
+		"ws-error": "Forwards a push connection error, not errors from other Alexa nodes.",
+		"ws-connect": "Signals that the push connection opened. No payload value is supplied.",
+		"ws-unknown-message": "Forwards an unrecognised push message. Its structure can vary.",
+		"ws-device-connection-change": "Use connectionState to track an individual device, not the account connection.",
+		"ws-bluetooth-state-change": "Check bluetoothEvent and bluetoothEventSuccess for the device and the result of the Bluetooth operation.",
+		"ws-audio-player-state-change": "Use audioPlayerState to detect playback changes such as PLAYING or FINISHED.",
+		"ws-media-queue-change": "Reports changes to the queue, playback order or loop mode. It does not return the full queue.",
+		"ws-media-change": "Identifies the changed media via mediaReferenceId, not a track title.",
+		"ws-media-progress-change": "Reports mediaProgress and mediaLength. Both can be null when progress data is missing.",
+		"ws-volume-change": "Read msg.payload.volume and isMuted for the reporting device. Auto Query Activities is not needed.",
+		"ws-dnd-state-change": "Read msg.payload.enabled: true means Do Not Disturb is on, false means off. Filter by deviceSerialNumber.",
+		"ws-content-focus-change": "Reports which device component has focus via deviceComponent.",
+		"ws-equilizer-state-change": "Reports the equalizer settings bass, midrange and treble for the device.",
+		"ws-notification-change": "Use eventType and notificationId to follow changes. For full details use Alexa Other → Get → Notifications.",
+		"ws-device-activity": "Also enable Auto Query Activities in Alexa Account. Only matching voice history entries are sent. They may include private content.",
+		"ws-todo-change": "Identifies the list and item by listId and listItemId. Read the updated text with Alexa List → Get List Items.",
+		"ws-unknown-command": "Sends the command name only. This also includes PUSH_DND_STATE_CHANGE for compatibility.",
+		"command": "Returns the push command and its original payload. Connection events are separate. Treat the raw data as private.",
+		"events": "Enable Events in Alexa Account and wait for ready to receive push events."
+	}
+}

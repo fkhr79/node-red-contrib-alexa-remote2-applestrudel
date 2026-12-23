@@ -1,0 +1,19 @@
+{
+	"tips": {
+		"proxy": "Sign in through the link shown by the node. Use a trusted network only. Never expose the sign-in proxy to the internet.",
+		"cookie": "Enter the Alexa cookie itself, not the contents or path of a Proxy file. Replace it when it expires.",
+		"password": "This method is deprecated. Use Proxy instead, especially for a verification code or CAPTCHA.",
+		"proxyPort": "This IP must be reachable from the browser, without a protocol or port. Use a free port (default 3456). localhost works only on the same host.",
+		"cookieFile": "Optional: include a filename in a private, writable folder that survives restarts. Use a separate file per account. Leave blank to skip saving.",
+		"refreshInterval": "Days between reconnect attempts after a successful sign-in (default 3). Set 0 to disable the timer. After failure use Alexa Init → Initialise.",
+		"auto_on": "Connects when the account starts. No Inject is needed for startup.",
+		"auto_off": "The account stays disconnected until a message triggers Alexa Init → Initialise or Fresh Authentication.",
+		"events_off": "Alexa Event cannot receive push events while Events is Off.",
+		"events_needed": "Device Activity needs Events as well. Turn Events on or turn Auto Query Activities off.",
+		"events_on": "Push events such as Volume Change are enabled. Turn on Auto Query Activities only for Device Activity.",
+		"events_activity": "Device Activity makes additional requests to the voice history. Leave Auto Query Activities off for other events.",
+		"acceptLanguage": "Match Service Host, Page and Language to the Alexa account, for example layla.amazon.de, amazon.de and de-DE. Leave Push Dispatch Host blank for automatic selection.",
+		"onKeywordInLanguage": "Word between the music request and a multi-room group name, for example “on” in English or “auf” in German.",
+		"userAgent": "Leave blank to use the default client identification."
+	}
+}

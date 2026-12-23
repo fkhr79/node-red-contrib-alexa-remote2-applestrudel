@@ -1,0 +1,30 @@
+<script type="text/markdown" data-help-name="alexa-remote-other">
+Liest Alexa-Kontodaten, fügt Listeneinträge hinzu und verwaltet Wecker, Timer und Erinnerungen.
+
+### Eingaben
+
+Unter **Account** ein Konto auswählen und auf `ready` warten. Jede Eingangsnachricht löst die unter **Select** gewählte Aktion aus. Bei festen Werten genügt eine beliebige Nachricht. Felder wie **Count** und **Text** können ihren Wert aus `msg.payload` beziehen.
+
+Bei **Add Notification** zuerst **Type** wählen. **Device** listet passende Geräte auf und akzeptiert auch die exakte Seriennummer oder den Namen. Fehlt eine Liste, einmal **Alexa Init → Update Cached State** ausführen und den Node erneut öffnen.
+
+### Ausgaben
+
+Das Ergebnis ersetzt `msg.payload`. Andere Felder wie `msg.topic` bleiben erhalten. Fehler lassen sich mit **Catch** abfangen; am normalen Ausgang erscheint dann keine Nachricht.
+
+- **Get → Notifications** liefert ein Array für alle Geräte. **Add Notification** und **Change Notification** liefern den erstellten oder geänderten Eintrag. **Remove Notification** liefert bei HTTP 204 den Wert `{"success":true}`. Beim Fehler `no body` bleibt der Eintrag im Zwischenspeicher.
+- **Check Authentication** liefert für die aktuelle Sitzung `true` oder `false`. Die Prüfung erfordert den Status `ready` und startet keine Neuanmeldung. Scheitert die Anfrage, kann stattdessen ein Fehler auftreten.
+
+### Details
+
+- **Get → Cards**: Für **Count** eine Zahl wie `2` angeben, nicht den Text `"2"`. Bei **Activities** müssen **Count** und **Offset** Zahlen sein, aber alexa-remote2 9.0.0 ignoriert beide. Das Array im Flow filtern. Sprachverlauf, Kontakte und Konversationen nicht in gemeinsam genutzten Protokollen speichern.
+- **Get → List** liest **To-do** oder **Shopping**. **Add List Item** legt bei jeder Nachricht einen neuen Eintrag mit dem Inhalt aus **Text** an. Dynamische Werte für **List**: `TASK` für **To-do**, `SHOPPING_ITEM` für **Shopping**.
+- **Timer**: **Label** auf `Tee`, **Status** auf **On** und **Countdown** auf `msg.payload` setzen. Die Zahl `30` steht für 30 Sekunden. In der Anfrage ist `remainingTime` in Millisekunden angegeben.
+- **Alarm** und **Reminder**: Unter **Date & Time** einen künftigen Zeitpunkt angeben, etwa `2030-05-01T07:30:00` in der Ortszeit von Node-RED. Beim Anlegen ist unter **Sound** der Ton **Simple Alarm (default)** voreingestellt.
+- Zum Ändern oder Entfernen unter **Notification** einen Eintrag wählen oder ein einzelnes vollständiges Objekt aus **Get → Notifications** übergeben. Für Einträge im Zwischenspeicher `notificationIndex` oder die Beschriftung verwenden, nicht `id`. Der Vergleich von Gerätenamen und Beschriftungen ignoriert Groß- und Kleinschreibung. Bei ähnlichen Namen eindeutige Kennungen verwenden.
+- **Change Notification**: Bei Timern **Status** (**On**, **Off** oder **Paused**) und **Date or Time** ausdrücklich angeben, etwa `05:00` für fünf Minuten. Trotz **Unchanged** sendet der Node bei leerer Dauer `remainingTime: null`. Ein leerer Status kann `triggerTime` neu setzen. **Remove Notification** löscht den Eintrag ohne Rückfrage.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

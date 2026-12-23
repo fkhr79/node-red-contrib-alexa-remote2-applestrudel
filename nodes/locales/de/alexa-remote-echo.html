@@ -1,0 +1,30 @@
+<script type="text/markdown" data-help-name="alexa-remote-echo">
+Liest den Status von Echo-Geräten und steuert Wiedergabe, Bluetooth und Lautstärke.
+
+### Eingaben
+
+Unter **Account** ein Konto auswählen und auf `ready` warten. Jede Eingangsnachricht löst die unter **Select** gewählte Aktion aus. Bei festen Einstellungen genügt eine beliebige Nachricht. Das Listensymbol neben **Device** wechselt zwischen Auswahlliste und Eingabe, etwa `msg.device`.
+
+**Device** akzeptiert die exakte Seriennummer oder den Gerätenamen. Beim Namensvergleich zählen nur A–Z und 0–9, unabhängig von der Groß- und Kleinschreibung. Bei ähnlichen Namen `serialNumber` aus **Get → Device** verwenden.
+
+### Ausgaben
+
+Bei Erfolg ersetzt das Ergebnis `msg.payload`. Andere Felder wie `msg.topic` bleiben erhalten. Bei **Bluetooth** und **Delete** liefert HTTP 204 den Wert `{"success":true}`. Fehler wie `Alexa Echo → Bluetooth Pair: no body` lassen sich mit **Catch** abfangen. Am normalen Ausgang erscheint dann keine Nachricht.
+
+- **Get** liefert Daten für ein einzelnes Gerät. Wo **All Devices** (`ALEXA_ALL_DSN`) zur Auswahl steht, liefert diese Option ein Array für alle Geräte.
+- **Notifications** liefert Wecker, Timer und Erinnerungen immer als Array, ohne Treffer `[]`.
+- **Media** und **Player Info** erfordern ein einzelnes Echo. **Media** liefert die vollständige Antwort, **Player Info** direkt das Objekt `playerInfo` in `msg.payload`.
+
+### Details
+
+- **Music command → Volume** ändert die Wiedergabelautstärke. Beispiel: **Volume** auf `msg.payload` setzen und die Zahl `30` senden. **Alarm volume** regelt die Weckerlautstärke separat. Beide Werte als Zahlen von `0` bis `100` angeben.
+- **Shuffle**, **Repeat** und **Do not disturb** verwenden **Enabled** (`true` oder `false`). Für ein Echo zeigt **Get → Do Not Disturb** den Ruhemodus in `msg.payload.enabled` an.
+- **TuneIn** spielt einen Sender über **Guide Id** ab. Dafür **Content Type** auf `station` setzen.
+- **Bluetooth**: Unter **Device** das Echo wählen. Unter **Gadget** gekoppeltes Zubehör auswählen oder dessen Bluetooth-Adresse eingeben. Fehlt die gespeicherte Adresse in der Liste, wird sie als Text angezeigt. **Pair / Connect** und **Unpair** verwenden diese Adresse. **Disconnect** erwartet unter **Gadget** ebenfalls Text, trennt aber unabhängig von der Adresse die aktuelle Verbindung des Echos.
+- **Rename** ändert den Gerätenamen im Konto. **Delete** fordert ohne Rückfrage die Abmeldung des Geräts vom Konto an. Vorher die Seriennummer prüfen.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

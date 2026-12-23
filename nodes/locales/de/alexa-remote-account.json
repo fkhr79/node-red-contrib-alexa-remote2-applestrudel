@@ -1,0 +1,19 @@
+{
+	"tips": {
+		"proxy": "Die Anmeldung erfolgt über den Link im Node-Status. Den Proxy nur in einem vertrauenswürdigen Netz nutzen und nicht im Internet freigeben.",
+		"cookie": "Das Alexa-Cookie selbst eintragen, nicht den Inhalt oder Pfad einer Proxy-Datei. Abgelaufene Cookies ersetzen.",
+		"password": "Dieses Verfahren ist veraltet. Insbesondere bei Bestätigungscode oder CAPTCHA stattdessen Proxy wählen.",
+		"proxyPort": "This IP: vom Browser erreichbare Adresse ohne Protokoll und Port. Einen freien Port wählen (Standard 3456). localhost funktioniert nur auf demselben Rechner.",
+		"cookieFile": "Optional: Dateiname mit Pfad in einem privaten, beschreibbaren Ordner, der Neustarts übersteht. Pro Konto eine eigene Datei nutzen. Leer lassen, um nichts zu speichern.",
+		"refreshInterval": "Abstand in Tagen nach erfolgreicher Anmeldung (Standard 3). 0 schaltet den Timer aus. Nach einem Fehler Alexa Init → Initialise verwenden.",
+		"auto_on": "Das Konto verbindet sich beim Start. Dafür ist kein Inject nötig.",
+		"auto_off": "Das Konto bleibt getrennt, bis eine Nachricht Alexa Init → Initialise oder Fresh Authentication auslöst.",
+		"events_off": "Bei Events = Off empfängt Alexa Event keine Push-Ereignisse.",
+		"events_needed": "Device Activity benötigt auch Events. Events einschalten oder Auto Query Activities ausschalten.",
+		"events_on": "Push-Ereignisse wie Volume Change sind aktiv. Auto Query Activities ist nur für Device Activity nötig.",
+		"events_activity": "Device Activity löst zusätzliche Abfragen des Sprachverlaufs aus. Für andere Ereignisse Auto Query Activities ausschalten.",
+		"acceptLanguage": "Service Host, Page und Language passend zum Alexa-Konto wählen, etwa layla.amazon.de, amazon.de und de-DE. Push Dispatch Host für die automatische Auswahl leer lassen.",
+		"onKeywordInLanguage": "Verbindungswort zwischen Musikwunsch und Name einer Multiroom-Gruppe, zum Beispiel „auf“ auf Deutsch oder „on“ auf Englisch.",
+		"userAgent": "Leer lassen, um die voreingestellte Browserkennung zu verwenden."
+	}
+}

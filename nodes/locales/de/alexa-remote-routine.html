@@ -1,0 +1,88 @@
+<script type="text/markdown" data-help-name="alexa-remote-routine">
+Startet bei Nachrichteneingang eine Alexa-Aktion, eine gespeicherte Routine oder eine Folge von Schritten.
+
+### Eingaben
+
+Unter **Account** das Konto auswählen und auf `ready` warten. Bei festen Einstellungen genügt eine beliebige Nachricht. Zum Ausprobieren **Speak → Regular** wählen, unter **Text** `Hallo Welt!` eintragen und unter **Devices** einen Echo auswählen. Einen **Inject**-Node anschließen, **Deploy** wählen und **Inject** einmal auslösen.
+
+Für wechselnde Ansagen **Text** auf `msg.payload` setzen (Typ `msg`, Feld `payload`) und eine Zeichenkette senden. Felder mit Typauswahl unterstützen auch Flow- und globalen Kontext, JSONata und Umgebungsvariablen.
+
+Über das Listensymbol neben **Devices** lassen sich Echo-Namen oder Seriennummern einzeln oder als Array angeben. Bei Namen spielt die Groß- und Kleinschreibung keine Rolle. Für ähnliche Namen die exakte Seriennummer verwenden.
+
+### Ausgaben
+
+Bei Erfolg gibt der Node die Eingangsnachricht einmal aus und ersetzt `msg.payload` durch die Antwort. Andere Felder wie `msg.topic` bleiben erhalten. Bei HTTP 204 steht in `msg.payload` der Wert `{"success":true}`. Das bestätigt die Anfrage, nicht den Abschluss aller Schritte. Die Ausgabe enthält keine gesprochene Antwort.
+
+Bei einem unbekannten Echo oder einem ungültigen Schritt wird die gesamte Sequenz nicht gesendet. Fehler lassen sich mit **Catch** abfangen. Beispielsweise bedeutet `Alexa Routine → Custom: no body`, dass die Anfrage fehlgeschlagen ist. In diesem Fall erhält **Catch** die Nachricht mit dem ursprünglichen `msg.payload`. Der normale Ausgang bleibt stumm.
+
+### Details
+
+**Ziele prüfen.** Bei **Speak → Announcement** und **Speak → SSML** geht die Ansage mit leerer Liste (`[]`) unter **Devices** an **alle Geräte des Kontos**. **Regular** liest Klartext vor. Mit **SSML** lassen sich etwa Sprechpausen einfügen. Bei `[]` entfallen **Speak → Regular**, **Speak At Volume** und **Text Command**. Steht ein solcher Schritt allein, erscheint die Warnung `no devices` und es gibt keine Ausgabe.
+
+**Lautstärke.** **Set** legt einen Wert von 0 bis 100 fest. **Add** ändert ihn um eine Zahl wie `10` oder `-10` und begrenzt das Ergebnis auf 0–100. **Volume → Add** und **Speak At Volume** fragen vor dem Versand die Ausgangslautstärke jedes Echos ab. Weitere Schritte derselben Nachricht verwenden diesen Wert erneut. Fehlt er, fragt der nächste Schritt, der ihn benötigt, noch einmal nach.
+
+- **Speak At Volume** fügt nach der Ansage einen Schritt zum Wiederherstellen bekannter Ausgangswerte ein. Fehlt der Wert in den Mediendaten, bleibt die Lautstärke bei der Ansage unverändert. **Volume → Add** überspringt diesen Echo.
+- Nach einer Musikwiedergabe kann der Wert wieder verfügbar sein. Schlägt die Abfrage selbst fehl, entfällt die gesamte Sequenz.
+
+**Schritte kombinieren.** **Node → Serial** führt Schritte in Listenreihenfolge aus, **Node → Parallel** startet sie gemeinsam. Die Schritte lassen sich durch Ziehen sortieren und über einen weiteren **Node** verschachteln. **Wait** verzögert den nächsten seriellen Schritt um die angegebene Sekundenzahl, nicht die Ausgabe in Node-RED.
+
+**Custom** liest standardmäßig ein einzelnes Schrittobjekt aus `msg.payload`. Alternativ JSON wählen und das Objekt direkt eingeben. Die fertigen Werte übergeben, keine JSON-Zeichenkette oder Felddefinitionen. Für mehrere Schritte `type` auf `node` setzen und die vollständigen Schritte in `payload.children` ablegen.
+
+Im Beispiel spielt **Sound** einen Klingelton ab. Gleichzeitig sendet **Push Notification** den Text an die Alexa-App. **Wait** fügt drei Sekunden Pause ein, dann liest **Speak** den Text vor. `Küche` durch den Namen eines Echos aus dem Konto ersetzen.
+
+```json
+{"type": "node", "payload": {
+  "type": "serial",
+  "children": [
+    {"type": "node", "payload": {
+      "type": "parallel",
+      "children": [
+        {"type": "sound", "payload": {
+          "sound": "amzn_sfx_doorbell_01",
+          "devices": ["Küche"]
+        }},
+        {"type": "pushNotification", "payload": {
+          "text": "Es hat geklingelt.",
+          "title": "Node-RED"
+        }}
+      ]
+    }},
+    {"type": "wait", "payload": {"time": 3}},
+    {"type": "speak", "payload": {
+      "type": "regular",
+      "text": "Es hat geklingelt.",
+      "devices": ["Küche"]
+    }}
+  ]
+}}
+```
+
+**Weitere Schritte für Custom.** Jedes Objekt ist ein einzelner Schritt. Ziele, Anbieter und Routine an das Konto anpassen.
+
+- **Speak At Volume** und **Speak** verwenden `regular`, `announcement` oder `ssml` in `payload.type`.
+  `{"type": "speakAtVolume", "payload": {"type": "regular", "text": "Hallo!", "mode": "set", "volume": 50, "devices": ["Küche"]}}`
+- **Text Command** verarbeitet den Text als Sprachbefehl, statt ihn vorzulesen.
+  `{"type": "textCommand", "payload": {"text": "Wie wird das Wetter?", "devices": ["Küche"]}}`
+- **Stop** beendet die Wiedergabe, nicht die Sequenz. **All Devices** betrifft alle Geräte des Kontos.
+  `{"type": "stop", "payload": {"devices": ["Küche"]}}`
+- **Prompt** erwartet in `payload.type` einen dieser Werte: `goodMorning`, `goodNight`, `weather`, `traffic`, `flashBriefing`, `singSong`, `joke`, `tellStory`, `calendarToday`, `calendarTomorrow`, `calendarNext`, `funFact`, `cleanUp`, `imHome`.
+  `{"type": "prompt", "payload": {"type": "goodMorning", "devices": ["Küche"]}}`
+- **Phrase** wählt einen zufälligen Spruch aus der Kategorie in `payload.category`: `birthday`, `compliments`, `confirmations`, `goodbye`, `goodmorning`, `goodnight`, `iamhome`.
+  `{"type": "phrase", "payload": {"category": "confirmations", "devices": ["Küche"]}}`
+- **Volume** verwendet `value`, nicht `volume`.
+  `{"type": "volume", "payload": {"value": 50, "mode": "set", "devices": ["Küche"]}}`
+- **Music** benötigt einen Echo oder eine Gruppe. Anbieter-IDs wie `AMAZON_MUSIC`, `TUNEIN`, `CLOUDPLAYER` oder `SPOTIFY` nur verwenden, wenn das Konto sie anbietet. Alexa prüft die Suche vor dem Versand der Sequenz. Die optionale Dauer `duration` in Sekunden angeben; bei `0` entfällt sie.
+  `{"type": "music", "payload": {"provider": "AMAZON_MUSIC", "search": "Jazz", "device": "Küche", "duration": 300}}`
+- **Smarthome** akzeptiert `entityId`, `applianceId` oder den Namen. Nur beim Namen ist die Groß- und Kleinschreibung unerheblich. Eine unterstützte Aktion wählen, etwa `turnOn`, `turnOff`, `setColor`, `setColorTemperature`, `setBrightness`, `setPercentage`, `lockAction` oder `setLockState`. Für eine Hexfarbe wird der nächstliegende verfügbare Farbname ermittelt. Für `setTargetTemperature` sowohl `value` als auch `scale` (`celsius` oder `fahrenheit`) angeben.
+  `{"type": "smarthome", "payload": {"entity": "Lampe", "action": "setColor", "value": "#FF00FF"}}`
+- **Execute Routine** verwendet die `automationId`. Ist der erste Auslöser eine `CustomUtterance`, funktioniert auch deren Sprachbefehl unabhängig von Groß- und Kleinschreibung. **Device** ersetzt nur Platzhalter für das aktuelle Gerät, nicht festgelegte Ziele. Die gespeicherte Routine bleibt unverändert.
+  `{"type": "routine", "payload": {"routine": "hallo", "device": "Küche"}}`
+- **Launch Skill** verwendet `skill` als `type`, die Skill-ID in `payload.skill` und einen Echo in `payload.device`.
+
+**Fehlende Liste:** Bei `ready` für dasselbe Konto einmal **Alexa Init → Update Cached State** ausführen und den Node erneut öffnen.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

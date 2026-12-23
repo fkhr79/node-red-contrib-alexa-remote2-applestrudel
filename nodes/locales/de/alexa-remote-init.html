@@ -1,0 +1,27 @@
+<script type="text/markdown" data-help-name="alexa-remote-init">
+Verbindet, aktualisiert oder trennt das gemeinsame Alexa-Konto.
+
+### Eingaben
+
+Jede eingehende Nachricht löst die gewählte **Option** aus. Nur **Initialise** mit **Proxy** wertet `msg.payload` aus: Ein früheres Anmeldeergebnis mit `loginCookie` hat Vorrang vor **File Path**. Sonst genügt ein einfacher Inject.
+
+### Ausgaben
+
+- **Initialise**, **Fresh Authentication** und **Refresh Cookie** können private Anmeldedaten in `msg.payload` liefern. Den Ausgang nur bei Bedarf verbinden, nie mit Debug oder einem Protokoll.
+- **Update Cached State** und **Reset** senden eine Nachricht mit `msg.payload` gleich `undefined`, also weder die ursprünglichen Daten noch eine Geräteliste.
+- **Interval Info** liefert `msg.payload.message` sowie `start` und `end` (Unix-Zeit in Millisekunden) und `interval` (Dauer in Millisekunden). Die Berechnung belegt nicht, dass der Timer läuft.
+
+### Details
+
+- **Initialise** verbindet das Konto auch nach einem Fehler. Für einen manuellen Start in Alexa Account **Auto Init** auf **Off** stellen, Inject mit Alexa Init verbinden und einmal auslösen. Bei Bedarf dem Anmeldelink folgen und auf `ready` warten.
+- **Fresh Authentication** ignoriert die eingehenden Anmeldedaten und die gespeicherte Proxy-Datei. Eine erfolgreiche Anmeldung kann die Datei trotzdem ersetzen. Soll sie erhalten bleiben, vorher einen anderen **File Path** wählen. Andere Anmeldeverfahren nutzen weiterhin die hinterlegten Zugangsdaten.
+- **Refresh Cookie** erfordert `ready`. Beim Neuverbinden haben die aktuellen Proxy-Daten Vorrang vor der Datei. Bei Erfolg beginnt das Intervall neu. Nach einem Fehler **Initialise** statt eines weiteren Refresh wählen.
+- **Update Cached State** erfordert `ready`. Lädt unter anderem Geräte, Benachrichtigungen und Routinen ohne neue Anmeldung. Bei Erfolg bleibt der bisherige Zeitplan erhalten. Für die Gerätedaten selbst Alexa Echo → Get → Device verwenden.
+- **Reset** beendet die Sitzung, den Ereignisempfang und die automatische Erneuerung für alle Nodes dieses Kontos. Die Proxy-Datei bleibt erhalten. Mit **Initialise** erneut verbinden.
+- **Interval Info** zeigt nur die Zeitberechnung. Die Angabe ist nur bei geplanter Erneuerung sinnvoll und sagt nichts über den Verbindungszustand aus.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>
