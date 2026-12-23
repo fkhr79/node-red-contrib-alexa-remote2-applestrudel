@@ -214,6 +214,17 @@ Wait **more than five minutes** after the last matching request that passed this
 </details>
 
 <details>
+<summary>Why does Alexa sometimes announce “door open” after “door closed”?</summary>
+
+**Why this happens:** By default, **Alexa Routine** retries a request once if Amazon rate-limits it or returns HTTP 503. A newer alert can play while the older one is waiting for its retry.
+
+**Prefer a missed alert to an outdated one?** Open the **Alexa Routine** node that sends the alert, select **Disable automatic retries**, then click **Done** and **Deploy**. Other nodes using the same account keep their own settings.
+
+Use a **Catch** node to handle failed requests. The setting prevents new retries of this kind. It doesn’t cancel retries that are already scheduled.
+
+</details>
+
+<details>
 <summary>Why is the proxy port (default 3456) already in use or unavailable?</summary>
 
 **Why this happens:** The sign-in page needs its own numbered connection, called a port. Applestrudel checks the port even when you have saved sign-in details.

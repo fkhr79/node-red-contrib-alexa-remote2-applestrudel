@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const { setImmediate } = require('node:timers/promises');
 const { account, mockHttp, mount } = require('./helpers/flow');
 
-function routine(t, owner, routineNode) {
+function routine(t, owner, routineNode, options = {}) {
 	owner.locale = 'en-GB';
 	owner.alexa.ownerCustomerId = 'customer';
 	owner.alexa.deviceByIdExt.set('A', { serialNumber: 'A', deviceType: 'Echo', clusterMembers: [] });
@@ -15,7 +15,7 @@ function routine(t, owner, routineNode) {
 		if (typeof args[0] === 'boolean') args.shift();
 		return request(...args);
 	};
-	return mount(t, 'routine', owner, { routineNode });
+	return mount(t, 'routine', owner, { routineNode, ...options });
 }
 
 for (const reply of [{ statusCode: 404 }, { statusCode: 502, text: '<html>Bad Gateway</html>' }, { statusCode: 204 }]) {
@@ -61,6 +61,202 @@ for (const reply of [{ statusCode: 503 }, { statusCode: 429, text: '{"message":"
 		assert.deepEqual(node.errors, []);
 	});
 }
+
+const wait = { type: 'wait', payload: { time: 1 } };
+const speech = { type: 'speakAtVolume', payload: { type: 'regular', device: 'A', volume: 20, text: 'Door open' } };
+const music = { type: 'music', payload: { device: 'A', provider: 'RADIO', search: 'Morning' } };
+
+for (const [step, path, statusCode, text] of [
+	[wait, '/api/behaviors/preview', 503, '{"success":true}'],
+	[wait, '/api/behaviors/preview', 429, 'Too many requests'],
+	[wait, '/api/behaviors/preview', 400, '{"message":"private detail"}'],
+	[wait, '/api/behaviors/preview', 403, '{"message":"Rate exceeded"}'],
+	[wait, '/api/behaviors/preview', 200, '{"__type":"ThrottlingException"}'],
+	[speech, '/api/media/state', 429, '{"message":"Rate exceeded"}'],
+	[speech, '/api/media/state', 200, '{"message":"Too many requests"}'],
+	[{ type: 'volume', payload: { mode: 'add', device: 'A', value: 5 } }, '/api/media/state', 503],
+	[music, '/api/behaviors/operation/validate', 503],
+	[music, '/api/behaviors/operation/validate', 200, '{"message":"Rate exceeded"}'],
+]) {
+	const failure = statusCode === 200 ? 'a rate limit in HTTP 200' : `HTTP ${statusCode}`;
+	test(`${step.type} with retries disabled stops at ${failure} without a delayed request`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const owner = account();
+		const node = routine(t, owner, step, { disableRetries: true });
+		const refresh = t.mock.method(owner.alexa, 'refreshAlexaCookies', async () => {});
+		mockHttp(t, owner, { statusCode, text }, { statusCode: 204 });
+		const msg = { topic: 'door', payload: 'open' };
+		await node.input(msg);
+		assert.equal(refresh.mock.callCount(), 0);
+		assert.equal(node.errorInputs[0], msg);
+		assert.equal(node.statuses.at(-1).fill, 'red');
+		t.mock.timers.runAll();
+		await setImmediate();
+		assert.deepEqual(owner.requests.map(r => r.url.split('?')[0]), [path]);
+		assert.equal(node.errors.length, 1);
+		const suffix = statusCode === 200 ? '' : ` (HTTP ${statusCode})`;
+		assert.ok(node.errors[0].endsWith(`: Request failed${suffix}`));
+		assert.deepEqual(node.sent, []);
+	});
+}
+
+test('with retries disabled, successful volume and music checks still produce a single preview', async t => {
+	const owner = account();
+	const sequence = { type: 'node', payload: { type: 'serial', children: [speech, music] } };
+	const node = routine(t, owner, sequence, { disableRetries: true });
+	mockHttp(t, owner,
+		{ statusCode: 200, text: '{"volume":42,"title":"Too many requests"}' },
+		{ statusCode: 200, text: '{"result":"VALID","operationPayload":"validated"}' },
+		{ statusCode: 204 });
+	await node.input({});
+	const [media, validate, preview] = owner.requests;
+	assert.equal(owner.requests.length, 3);
+	assert.equal(media.method, 'GET');
+	assert.match(media.url, /^\/api\/media\/state\?deviceSerialNumber=A&deviceType=Echo&screenWidth=1392&_=\d+$/);
+	assert.equal(validate.url, '/api/behaviors/operation/validate');
+	assert.equal(preview.url, '/api/behaviors/preview');
+	const [announcement, play] = JSON.parse(preview.body.sequenceJson).startNode.nodesToExecute;
+	assert.equal(announcement.nodesToExecute[1].operationPayload.textToSpeak, 'Door open');
+	assert.equal(play.operationPayload, 'validated');
+	assert.deepEqual(node.sent, [{ payload: { success: true } }]);
+	assert.deepEqual(node.errors, []);
+});
+
+test('only the Routine allowing retries repeats its request on a shared account', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const owner = account();
+	const alert = routine(t, owner, wait, { disableRetries: true });
+	const other = routine(t, owner, { type: 'wait', payload: { time: 2 } }, { disableRetries: false });
+	const limited = { statusCode: 429, text: '{"message":"Too many requests"}' };
+	mockHttp(t, owner, limited, limited, { statusCode: 204 });
+	await Promise.all([alert.input({}), other.input({})]);
+	assert.deepEqual(alert.errors, ['Alexa Routine → Wait: Request failed (HTTP 429)']);
+	assert.equal(owner.requests.length, 2);
+	assert.deepEqual(other.sent, []);
+	t.mock.timers.runAll();
+	await setImmediate();
+	assert.deepEqual(owner.requests.map(r => JSON.parse(r.body.sequenceJson).startNode.operationPayload.waitTimeInSeconds), [1, 2, 2]);
+	assert.deepEqual(alert.sent, []);
+	assert.deepEqual(other.sent, [{ payload: { success: true } }]);
+	assert.deepEqual(other.errors, []);
+});
+
+function expireAuthCheck(t, owner) {
+	// mockHttp normally starts with a fresh check. Exercise v9's 30-minute boundary instead.
+	owner.alexa.lastAuthCheck = Date.now() - 30 * 60 * 1000;
+	owner.alexa.cookie = 'test';
+	owner.alexa.csrf = 'test';
+	t.mock.method(owner.alexa, 'init', (options, callback) => callback(new Error('unexpected sign-in')));
+	return t.mock.method(owner.alexa, 'refreshAlexaCookies', async () => {});
+}
+
+for (const reply of [
+	{ statusCode: 503 },
+	{ statusCode: 429, text: 'Too many requests' },
+	{ statusCode: 200, text: '{"message":"Rate exceeded"}' },
+]) {
+	test(`a failed sign-in check (HTTP ${reply.statusCode}) cannot delay or release an alert with retries disabled`, async t => {
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		const owner = account();
+		const node = routine(t, owner, speech, { disableRetries: true });
+		mockHttp(t, owner, reply, { statusCode: 200, text: '{}' }, { statusCode: 200, text: '{"volume":10}' }, { statusCode: 204 });
+		const refresh = expireAuthCheck(t, owner);
+		const previous = owner.alexa.lastAuthCheck;
+		const msg = { topic: 'door' };
+		await node.input(msg);
+		t.mock.timers.runAll();
+		await setImmediate();
+		assert.deepEqual(owner.requests.map(r => r.url), ['/api/customer-status']);
+		assert.equal(owner.alexa.lastAuthCheck, previous);
+		assert.equal(refresh.mock.callCount(), 0);
+		assert.equal(node.errorInputs[0], msg);
+		assert.equal(node.statuses.at(-1).fill, 'red');
+		assert.equal(node.errors.length, 1);
+		assert.deepEqual(node.sent, []);
+	});
+}
+
+test('a missing session must be renewed before the sign-in check can proceed', async t => {
+	const owner = account();
+	const node = routine(t, owner, wait, { disableRetries: true });
+	mockHttp(t, owner, { statusCode: 200, text: '{}' }, { statusCode: 204 });
+	const refresh = expireAuthCheck(t, owner);
+	owner.alexa.csrf = null;
+	refresh.mock.mockImplementation(async () => { throw new Error('Request failed'); });
+	await node.input({});
+	assert.equal(refresh.mock.callCount(), 1);
+	assert.deepEqual(owner.requests, []);
+	assert.deepEqual(node.sent, []);
+	assert.deepEqual(node.errors, ['Alexa Routine → Wait: Request failed']);
+});
+
+test('a rate limit after renewal still blocks the pending Routine', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const owner = account();
+	const node = routine(t, owner, wait, { disableRetries: true });
+	mockHttp(t, owner, { statusCode: 401 }, { statusCode: 429, text: 'Rate exceeded' }, { statusCode: 204 });
+	const refresh = expireAuthCheck(t, owner);
+	await node.input({});
+	t.mock.timers.runAll();
+	await setImmediate();
+	assert.equal(refresh.mock.callCount(), 1);
+	assert.deepEqual(owner.requests.map(r => r.url), ['/api/customer-status', '/api/customer-status']);
+	assert.deepEqual(node.errors, ['Alexa Routine → Wait: Request failed (HTTP 429)']);
+	assert.deepEqual(node.sent, []);
+});
+
+test('a default Routine can still retry its own sign-in check alongside an opted-out Routine', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const owner = account();
+	const alert = routine(t, owner, wait, { disableRetries: true });
+	const other = routine(t, owner, { type: 'wait', payload: { time: 2 } });
+	mockHttp(t, owner, { statusCode: 503 }, { statusCode: 503 }, { statusCode: 200, text: '{}' }, { statusCode: 204 });
+	expireAuthCheck(t, owner);
+	await Promise.all([alert.input({}), other.input({})]);
+	assert.deepEqual(alert.errors, ['Alexa Routine → Wait: Request failed (HTTP 503)']);
+	assert.deepEqual(other.errors, []);
+	assert.deepEqual(other.sent, []);
+	t.mock.timers.runAll();
+	await setImmediate();
+	assert.deepEqual(owner.requests.map(r => r.url), [
+		'/api/customer-status', '/api/customer-status', '/api/customer-status', '/api/behaviors/preview'
+	]);
+	assert.equal(JSON.parse(owner.requests.at(-1).body.sequenceJson).startNode.operationPayload.waitTimeInSeconds, 2);
+	assert.deepEqual(other.sent, [{ payload: { success: true } }]);
+	assert.deepEqual(alert.sent, []);
+});
+
+test('a 401 during the sign-in check renews the session and checks it before sending once', async t => {
+	const owner = account();
+	const node = routine(t, owner, wait, { disableRetries: true });
+	mockHttp(t, owner, { statusCode: 401 }, { statusCode: 200, text: '{}' }, { statusCode: 204 }, { statusCode: 204 });
+	const refresh = expireAuthCheck(t, owner);
+	await node.input({ topic: 'first' });
+	await node.input({ topic: 'second' });
+	assert.equal(refresh.mock.callCount(), 1);
+	assert.deepEqual(owner.requests.map(r => r.url), [
+		'/api/customer-status', '/api/customer-status', '/api/behaviors/preview', '/api/behaviors/preview'
+	]);
+	assert.deepEqual(node.sent.map(msg => msg.topic), ['first', 'second']);
+	assert.deepEqual(node.errors, []);
+});
+
+test('disabling retries preserves sign-in renewal and still stops at the next 503', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const owner = account();
+	const node = routine(t, owner, wait, { disableRetries: true });
+	const refresh = t.mock.method(owner.alexa, 'refreshAlexaCookies', async () => {});
+	mockHttp(t, owner, { statusCode: 401 }, { statusCode: 503 }, { statusCode: 204 });
+	await node.input({});
+	assert.equal(refresh.mock.callCount(), 1);
+	assert.deepEqual(node.errors, ['Alexa Routine → Wait: Request failed (HTTP 503)']);
+	// The failed alert must not be sent again, even after a newer input succeeds.
+	await node.input({ topic: 'new' });
+	t.mock.timers.runAll();
+	await setImmediate();
+	assert.equal(owner.requests.length, 3);
+	assert.deepEqual(node.sent, [{ topic: 'new', payload: { success: true } }]);
+});
 
 test('a socket error followed by close reaches Catch once without connection details', async t => {
 	const owner = account();

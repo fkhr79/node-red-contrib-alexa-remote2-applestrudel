@@ -4,6 +4,7 @@ Emulates Alexa Routine behaviour.
 
 ### **Info**
 
+- **Disable automatic retries**: By default, this node retries once after a rate limit or HTTP 503. Select this option for time-sensitive alerts to skip that retry, including during sign-in checks, volume checks and music validation. Non-2xx responses then go to Catch unless session renewal resolves an HTTP 401.
 - Echo devices can be referenced by id or name (not case sensitive)
 - Announcement and SSML speak options will speak to all devices if you don't specify any device (does not work with *Speak At Volume*)
 - **Speak At Volume** or **Volume** with the *Add* mode can only change the volume if the echo has recently been active playing music!
