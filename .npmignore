@@ -3,3 +3,4 @@
 /.github/workflows/tests.yml
 /.github/ci.sh
 /.github/package-smoke.cjs
+/.github/startup-timeout.cjs

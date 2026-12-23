@@ -16,7 +16,8 @@ const expected = Object.keys(source['node-red'].nodes).sort();
 assert.equal(fs.realpathSync(dir), dir, 'Expected a real npm installation');
 assert.equal(require(`${runtime}/package.json`).version, red);
 assert.equal(installed.name, source.name);
-if (process.version === 'v22.18.0') {
+const testStartup = process.version !== 'v22.18.0';
+if (!testStartup) {
     assert.equal(installed.version, '5.1.2');
     assert.equal(installed.dependencies['alexa-remote2'], '^8.2.1');
 } else {
@@ -33,17 +34,38 @@ const flow = [
     { id: 'c1', z: 'f1', type: 'alexa-remote-init', account: 'a1', option: 'reset', wires: [['d1']] },
     { id: 'd1', z: 'f1', type: 'http response', statusCode: '204', wires: [] }
 ];
+if (testStartup) {
+    const cookieFile = `${user}/offline.json`;
+    fs.writeFileSync(cookieFile, JSON.stringify({ loginCookie: true }), { flag: 'wx' });
+    flow.push(
+        { id: 'a2', type: 'alexa-remote-account', autoInit: 'on', authMethod: 'proxy',
+            proxyPort: 0, amazonPage: 'example.invalid', refreshInterval: '0', cookieFile },
+        { id: 'b2', z: 'f1', type: 'http in', method: 'get', url: '/retry', wires: [['c2']] },
+        { id: 'c2', z: 'f1', type: 'alexa-remote-init', account: 'a2', option: 'initialise', wires: [['d1']] },
+        { id: 'b3', z: 'f1', type: 'http in', method: 'get', url: '/health', wires: [['d1']] }
+    );
+}
 fs.writeFileSync(`${user}/flows.json`, JSON.stringify(flow), { flag: 'wx' });
 fs.writeFileSync(`${user}/settings.js`, "module.exports = { uiHost: '127.0.0.1', uiPort: 1880 };\n", { flag: 'wx' });
 
 async function check() {
-    const child = spawn(process.execPath, [`${runtime}/red.js`, '--userDir', user,
-        '--settings', `${user}/settings.js`, 'flows.json'], { cwd: user, stdio: 'inherit' });
+    const args = [`${runtime}/red.js`, '--userDir', user, '--settings', `${user}/settings.js`, 'flows.json'];
+    if (testStartup) args.unshift('--require', `${__dirname}/startup-timeout.cjs`);
+    const child = spawn(process.execPath, args, {
+        cwd: user, stdio: testStartup ? ['ignore', 'inherit', 'inherit', 'ipc'] : 'inherit'
+    });
     const stopped = once(child, 'exit');
+    const expectMessage = async expected => {
+        const [message] = await Promise.race([
+            once(child, 'message', { signal: AbortSignal.timeout(30000) }), stopped
+        ]);
+        assert.equal(message, expected, `Node-RED did not confirm: ${expected}`);
+    };
     const get = path => fetch(`http://127.0.0.1:1880${path}`, {
         headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(3000)
     });
     try {
+        if (testStartup) await expectMessage('timeout handled');
         const deadline = Date.now() + 30000;
         while (Date.now() < deadline) {
             assert.equal(child.exitCode, null, 'Node-RED stopped early');
@@ -66,6 +88,13 @@ async function check() {
         const types = info.nodes.filter(node => node.enabled && !node.err).flatMap(node => node.types).sort();
         assert.deepEqual(types, expected);
         console.log(`Node-RED ${red}: ${installed.name}@${installed.version}, ${types.length} types, reset flow OK`);
+        if (testStartup) {
+            assert.equal((await get('/health')).status, 204, 'Independent flow failed after timeout');
+            const [, retry] = await Promise.all([expectMessage('READY'), get('/retry')]);
+            assert.equal(retry.status, 204, 'Manual retry did not complete');
+            assert.equal(child.exitCode, null);
+            console.log(`Node-RED ${red}: startup timeout, independent flow and manual retry OK`);
+        }
     } finally {
         child.kill('SIGTERM');
         const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
