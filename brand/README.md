@@ -1,9 +1,6 @@
 # Applestrudel · Brand kit
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./wordmark/applestrudel-on-dark.svg">
-  <img src="./wordmark/applestrudel-on-light.svg" width="360" alt="Applestrudel">
-</picture>
+<img src="./wordmark/applestrudel-auto.svg" width="360" alt="Applestrudel">
 
 Download [Brand-kit.html](./Brand-kit.html) and open it in a browser to compare and save individual assets offline. No font installation or network connection is needed.
 
@@ -17,7 +14,7 @@ Download [Brand-kit.html](./Brand-kit.html) and open it in a browser to compare 
 | Browser tab or tiny toolbar icon | `mark/applestrudel-mini.svg` or `png/applestrudel-16.png` — wider gaps in the swirl, a stronger stem and a larger silhouette |
 | Other transparent icons | `png/` — square PNGs, 16 through 1024 px; the 16, 20 and 24 px files use the mini drawing |
 | One colour | `mark/applestrudel-ink.svg` or `mark/applestrudel-white.svg`; PNGs in `mono/`. The swirl is transparent. |
-| README, website, documentation | `wordmark/` — `on-light` has dark text; `on-dark` has light text. SVG outlines or transparent PNGs at 240, 480, 960 and 1440 px wide. |
+| README, website, documentation | [Adaptive SVG](./wordmark/applestrudel-auto.svg) for pages with a light or dark colour scheme. For fixed backgrounds, `on-light` has dark text and `on-dark` has light text (SVG or transparent PNG at 240, 480, 960 and 1440 px wide). |
 | GitHub social preview | `github/social-preview-light.png` or `github/social-preview-dark.png`, both 1280 × 640. The corresponding SVGs are the vector sources. |
 | Project avatar | `github/avatar-light.png` or `github/avatar-dark.png`, 512 × 512 with room for a circular crop |
 | Website and app | `web/favicon.svg`, `web/favicon.ico` (16, 24, 32, 48, 64, 128 and 256 px), `web/apple-touch-icon.png` (180 px), `web/app-icon-192.png`, `web/app-icon-512.png` |
@@ -27,13 +24,10 @@ Download [Brand-kit.html](./Brand-kit.html) and open it in a browser to compare 
 
 ## Example for a GitHub README
 
-With the `wordmark` folder next to the README, the following uses the appropriate lettering for the viewer's colour preference:
+The SVG follows the page's `color-scheme`, even when GitHub and the browser use different themes. With the `wordmark` folder next to the README, use:
 
 ```html
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./wordmark/applestrudel-on-dark.svg">
-  <img src="./wordmark/applestrudel-on-light.svg" width="360" alt="Applestrudel">
-</picture>
+<img src="./wordmark/applestrudel-auto.svg" width="360" alt="Applestrudel">
 ```
 
 ## Artwork notes

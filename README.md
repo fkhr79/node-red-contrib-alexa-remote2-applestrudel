@@ -1,7 +1,6 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./brand/wordmark/applestrudel-on-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./brand/wordmark/applestrudel-on-light.svg">
+    <source type="image/svg+xml" srcset="./brand/wordmark/applestrudel-auto.svg">
     <img alt="Applestrudel" width="384" src="https://raw.githubusercontent.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/09be26c780fcb9f87f29a186b8e3840200066daf/brand/wordmark/applestrudel-on-light-960.png">
   </picture>
 </p>
