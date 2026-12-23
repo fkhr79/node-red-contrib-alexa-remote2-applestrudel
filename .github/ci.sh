@@ -48,6 +48,9 @@ if [[ $VERSION != 22.18.0 ]]; then
   grep -qx '# skipped 0' /work/results.tap
 fi
 for red in "${red_versions[@]}"; do
+  if [[ $VERSION != 22.18.0 ]]; then
+    NODE_PATH="/work/red-$red/node_modules" node --test .github/jsonata.cjs
+  fi
   cp -R "$profile" "/work/user-$red"
   node .github/package-smoke.cjs "$red"
 done

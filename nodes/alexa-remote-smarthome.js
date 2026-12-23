@@ -9,7 +9,7 @@ module.exports = function (RED) {
 		tools.assignNode(RED, this, ['account'], input);
 		if(!tools.nodeSetup(this, input, true)) return;
 
-		this.on('input', function (msg) {
+		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
 			const error = tools.nodeGetErrorCb(this);
 			if(this.account.state.code !== 'READY') return error('Account not initialised!');
@@ -149,19 +149,21 @@ module.exports = function (RED) {
 				case 'action': {
 					if(!Array.isArray(value)) return invalid();
 
-					const inputs = value.length === 0 ? msg.payload : value.map(input => {
-						const result = {};
-						result.entity = input.entity;
-						result.action = input.action;
-
-						for(const key of ['value', 'scale']) {
+					const inputs = value.length === 0 ? msg.payload : [];
+					for (const input of value) {
+						const result = { entity: input.entity, action: input.action };
+						for (const key of ['value', 'scale']) {
 							const param = input[key];
-							if(!tools.isObject(param)) continue;
-							result[key] = RED.util.evaluateNodeProperty(param.value, param.type, this, msg);
+							if (!tools.isObject(param)) continue;
+							const resolved = tools.evaluateNodeProperty(RED, this, msg, param.value, param.type);
+							if (param.type === 'jsonata') {
+								result[key] = await resolved;
+								if (!current()) return;
+								if (result[key] === undefined) return error(`Missing action ${key}`);
+							} else result[key] = resolved;
 						}
-						
-						return result;
-					});
+						inputs.push(result);
+					}
 
 					if(!tools.matches(inputs, [{ entity: '', action: '' }])) {
 						return error(`action: input must be an array of objects with the string properties "entity" and "action"`);
@@ -267,16 +269,18 @@ module.exports = function (RED) {
 					}
 					
 					switch(value.what) {
-						case 'device': {
-							if(!tools.matches(value, { entity: {type: '', value: ''} })) return error(`invalid input: "${JSON.stringify(this.config)}"`);
-							const id = RED.util.evaluateNodeProperty(value.entity.value, value.entity.type, this, msg);
-							return alexa.deleteSmarthomeDeviceExt(id).then(send).catch(error);
-						}		
+						case 'device':
 						case 'group': {
-							if(!tools.matches(value, { entity: {type: '', value: ''} })) return error(`invalid input: "${JSON.stringify(this.config)}"`);
-							const id = RED.util.evaluateNodeProperty(value.entity.value, value.entity.type, this, msg);
+							if(!tools.matches(value, { entity: {type: '', value: ''} })) return invalid();
+							let id = tools.evaluateNodeProperty(RED, this, msg, value.entity.value, value.entity.type);
+							if (value.entity.type === 'jsonata') {
+								id = await id;
+								if (!current()) return;
+								if (typeof id !== 'string' || !id.trim()) return invalid();
+							}
+							if (value.what === 'device') return alexa.deleteSmarthomeDeviceExt(id).then(send).catch(error);
 							return alexa.deleteSmarthomeGroupExt(id).then(send).catch(error);
-						}		
+						}
 						case 'allDevices': 	{
 							return alexa.deleteAllSmarthomeDevicesExt().then(send).catch(error);
 						}
