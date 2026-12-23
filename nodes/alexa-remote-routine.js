@@ -11,13 +11,15 @@ module.exports = function (RED) {
 		const warn = tools.nodeGetWarnCb(this);
 		const error = tools.nodeGetErrorCb(this);
 
-		this.on('input', function (msg) {
+		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
 			if (this.account.state.code !== 'READY') return error('Account not initialised!');
 			this.status({ shape: 'dot', fill: 'grey', text: 'sending' });
 			const alexa = this.account.alexa;
 			const raw = this.routineNode;
-			const evaluated = tools.nodeEvaluateProperties(RED, this, msg, this.routineNode);
+			let evaluated = tools.nodeEvaluateProperties(RED, this, msg, this.routineNode);
+			if (evaluated instanceof Promise) evaluated = await evaluated;
+			if (!current()) return;
 			const customerId = alexa.ownerCustomerId;
 			const locale = this.account.locale || 'en-US';
             const onKeyword = this.account.onKeywordInLanguage || '';

@@ -9,13 +9,15 @@ module.exports = function (RED) {
 		tools.assignNode(RED, this, ['account'], input);
 		if(!tools.nodeSetup(this, input, true)) return;
 
-		this.on('input', function (msg) {
+		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
 			const error = tools.nodeGetErrorCb(this);
 			if(this.account.state.code !== 'READY') return error('account not initialised');
 			this.status({ shape: 'dot', fill: 'grey', text: 'sending' });
 			const alexa = this.account.alexa;
-			const config = tools.nodeEvaluateProperties(RED, this, msg, this.config);
+			let config = tools.nodeEvaluateProperties(RED, this, msg, this.config);
+			if (config instanceof Promise) config = await config;
+			if (!current()) return;
 			if(!tools.matches(config, { option: '', value: undefined })) return error(`invalid input: "${JSON.stringify(config)}"`);
 			const {option, value} = config;
 
@@ -100,6 +102,8 @@ module.exports = function (RED) {
 				case 'alarmVolume': 
 					if(!tools.matches(value, { device: '', volume: 50 })) return error(`invalid input: "${JSON.stringify(config)}"`);
 					return alexa.setAlarmVolumePromise(value.device, value.volume).then(send).catch(error);
+				default:
+					return error('invalid option');
 			}
 		});
 	}

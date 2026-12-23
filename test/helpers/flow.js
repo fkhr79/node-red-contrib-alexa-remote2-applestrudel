@@ -27,9 +27,9 @@ function account(...responses) {
 }
 
 // Exercise the registered node, including common.js status and close handlers.
-function mount(t, kind, owner, options) {
+function mount(t, kind, owner, options, util) {
 	const events = new EventEmitter();
-	const sent = [], errors = [], statuses = [];
+	const sent = [], errors = [], errorInputs = [], statuses = [];
 	let Node;
 	require(`../../nodes/alexa-remote-${kind}`)({
 		nodes: {
@@ -41,11 +41,14 @@ function mount(t, kind, owner, options) {
 			createNode(node) {
 				node.on = (event, fn) => events.on(event, fn.bind(node));
 				node.send = msg => sent.push(msg);
-				node.error = message => errors.push(message);
+				node.error = (error, msg) => {
+					errors.push(error);
+					errorInputs.push(msg);
+				};
 				node.status = status => statuses.push(status);
 			},
 		},
-		util: {
+		util: util || {
 			evaluateNodeProperty(key, type, node, msg) {
 				assert.equal(type, 'msg');
 				return msg[key];
@@ -59,7 +62,7 @@ function mount(t, kind, owner, options) {
 	}
 	t.after(close);
 	return {
-		sent, errors, statuses, close,
+		sent, errors, errorInputs, statuses, close,
 		async input(msg) {
 			events.emit('input', msg);
 			// The transport responds synchronously. Let the Promise chain finish.
