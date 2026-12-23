@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { readFileSync } = require('node:fs');
 const { account, mount } = require('./helpers/flow');
 
 // Only mock the two-second status timers in tests that subscribe to events.
@@ -143,14 +144,20 @@ test('reset prevents a late push retry and only the replacement client delivers 
 	assert.deepEqual(node.sent, [1, 3].map(volume => ({ payload: { volume } })));
 });
 
+test('Alexa Event offers Do Not Disturb as a separate command', () => {
+	const html = readFileSync(require.resolve('../nodes/alexa-remote-event.html'), 'utf8');
+	assert.match(html, /<option value="ws-dnd-state-change"\s*>\s*Do Not Disturb\s*<\/option>/);
+});
+
 for (const [command, payload] of [
-	['PUSH_DND_STATE_CHANGE', { dopplerId: { deviceSerialNumber: 'A', deviceType: 'Echo' }, enabled: true }],
-	['PUSH_DND_STATE_CHANGE', { dopplerId: { deviceSerialNumber: 'A', deviceType: 'Echo' }, enabled: false }],
+	['PUSH_DND_STATE_CHANGE', { destinationUserId: 'user', dopplerId: { deviceSerialNumber: 'A', deviceType: 'Echo' }, enabled: true }],
+	['PUSH_DND_STATE_CHANGE', { destinationUserId: 'user', dopplerId: { deviceSerialNumber: 'A', deviceType: 'Echo' }, enabled: false }],
 	['PUSH_TEST_UNKNOWN', { other: 42 }],
 ]) {
-	test(`existing Unknown Command and raw flows receive ${command} once (${payload.enabled ?? 'control'})`, t => {
+	test(`Do Not Disturb, Unknown Command and raw flows route ${command} once (${payload.enabled ?? 'control'})`, t => {
 		mockTimers(t);
 		const owner = account();
+		const dnd = listen(t, owner, 'ws-dnd-state-change');
 		const unknown = listen(t, owner, 'ws-unknown-command');
 		const raw = listen(t, owner, 'command');
 		// Run the actual library dispatcher, not a synthetic ws-unknown-command.
@@ -159,6 +166,9 @@ for (const [command, payload] of [
 		t.after(() => owner.alexa.resetExt());
 		owner.alexa.initPushConnection();
 		owner.alexa.alexahttp2Push.emit('command', command, structuredClone(payload));
+		assert.deepEqual(dnd.sent, command === 'PUSH_DND_STATE_CHANGE'
+			? [{ payload: { destinationUserId: 'user', ...payload.dopplerId, enabled: payload.enabled } }]
+			: []);
 		assert.deepEqual(unknown.sent, [{ payload: command }]);
 		assert.deepEqual(raw.sent, [{ payload: { command, payload } }]);
 	});
