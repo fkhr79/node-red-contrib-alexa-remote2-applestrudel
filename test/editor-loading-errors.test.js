@@ -27,7 +27,7 @@ function fixture(comms) {
 				node.log = node.debug = node.status = node.on = () => {};
 				node.warn = error => warnings.push(String(error));
 			},
-			getNode: () => account,
+			getNode: id => id === 'example' ? account : undefined,
 		},
 		auth: { needsPermission() {} },
 		httpAdmin: { get(url, permission, handler) { routes[url] = handler; } },
@@ -46,15 +46,56 @@ function fixture(comms) {
 		getAutomationRoutinesPromise: fail, getMusicProvidersPromise: empty,
 		getSoundsExt: fail,
 	});
-	function get(source, refresh = '0') {
+	function request(source, query = {}) {
 		return new Promise(resolve => {
 			const handler = routes[`/alexa-remote-${source}.json`];
-			handler({ query: { refresh } }, { writeHeader() {}, end: resolve });
+			let status, type;
+			handler({ query: { account: 'example', ...query } }, {
+				writeHead(code, headers) { status = code; type = headers['Content-Type']; },
+				end(body) { resolve({ status, type, body }); },
+			});
 		});
 	}
+	const get = async (source, refresh = '0') => (await request(source, { refresh })).body;
 	const errors = async () => JSON.parse(await get('error-messages'));
-	return { account, alexa, get, errors, warnings };
+	return { account, alexa, request, get, errors, warnings };
 }
+
+test('editor routes return plain text when the account is unavailable', async () => {
+	const { account, request } = fixture();
+	account.state.code = 'UNINITIALISED';
+	for (const [source, label] of [['devices', 'Devices'], ['sounds', 'Sounds']]) {
+		assert.deepEqual(await request(source, { account: 'missing' }), {
+			status: 400, type: 'text/plain', body: `Could not load ${label}: Account not deployed!`,
+		});
+		assert.deepEqual(await request(source), {
+			status: 400, type: 'text/plain', body: `Could not load ${label}: Account not initialised!`,
+		});
+	}
+});
+
+test('editor routes distinguish missing data from a cached JSON response', async () => {
+	const { account, request } = fixture();
+	delete account.ui.devices;
+	assert.deepEqual(await request('devices'), {
+		status: 500, type: 'text/plain', body: 'Could not load Devices: Account is missing "devices" property!',
+	});
+	account.ui.devices = '[]';
+	assert.deepEqual(await request('devices'), { status: 200, type: 'application/json', body: '[]' });
+});
+
+test('the sounds route returns a plain error or JSON choices for the requested device', async () => {
+	const { alexa, request } = fixture();
+	const query = { device: 'speaker' };
+	assert.deepEqual(await request('sounds', query), {
+		status: 400, type: 'text/plain', body: 'Could not load sounds.',
+	});
+	const sound = { displayName: 'Chime' };
+	alexa.getSoundsExt = async device => device === query.device ? [sound] : [];
+	assert.deepEqual(await request('sounds', query), {
+		status: 200, type: 'application/json', body: JSON.stringify([[JSON.stringify(sound), 'Chime']]),
+	});
+});
 
 test('a cached rebuild preserves the routine warning; a successful retry removes it', async () => {
 	const { account, alexa, get, errors } = fixture();
