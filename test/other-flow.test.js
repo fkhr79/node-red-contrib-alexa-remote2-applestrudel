@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mount } = require('./helpers/flow');
+const { account, mockHttp, mount } = require('./helpers/flow');
 
 function other(t, owner, option, value) {
 	return mount(t, 'other', owner, { config: { option, value } });
@@ -50,6 +50,21 @@ test('a string card count is rejected before sending a request', async t => {
 	assert.equal(node.errors.length, 1);
 	assert.match(node.errors[0], /invalid input.*count/);
 	assert.equal(node.statuses.at(-1).fill, 'red');
+});
+
+test('a failed notification deletion keeps the notification until a successful retry', async t => {
+	const owner = account();
+	const cache = owner.alexa.notificationByIdExt;
+	cache.set('N1', { id: 'notice', notificationIndex: 'N1', version: 1 });
+	const node = other(t, owner, 'removeNotification', { notification: 'N1' });
+	mockHttp(t, owner, { statusCode: 404 }, { statusCode: 204 });
+	await node.input({});
+	assert.equal(cache.has('N1'), true);
+	assert.deepEqual(node.sent, []);
+	await node.input({});
+	assert.equal(cache.has('N1'), false);
+	assert.deepEqual(node.errors, ['Alexa Other → Remove Notification: no body']);
+	assert.deepEqual(node.sent, [{ payload: { success: true } }]);
 });
 
 test('adding a timer targets the requested device and returns the created notification', async t => {

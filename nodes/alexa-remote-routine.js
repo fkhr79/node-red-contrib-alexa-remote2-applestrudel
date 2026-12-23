@@ -7,19 +7,17 @@ module.exports = function (RED) {
 		tools.assignNode(RED, this, ['account'], input);
 		if (!tools.nodeSetup(this, input, true)) return;
 
-		const log = tools.nodeGetLogCb(this);
 		const warn = tools.nodeGetWarnCb(this);
-		const error = tools.nodeGetErrorCb(this);
 
 		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
-			if (this.account.state.code !== 'READY') return error('Account not initialised!');
+			if (this.account.state.code !== 'READY') return tools.nodeError(this, 'Account not initialised!');
 			this.status({ shape: 'dot', fill: 'grey', text: 'sending' });
 			const alexa = this.account.alexa;
-			const raw = this.routineNode;
 			let evaluated = tools.nodeEvaluateProperties(RED, this, msg, this.routineNode);
 			if (evaluated instanceof Promise) evaluated = await evaluated;
 			if (!current()) return;
+			const error = tools.nodeGetRequestErrorCb(this, msg, 'Routine', evaluated?.type);
 			const customerId = alexa.ownerCustomerId;
 			const locale = this.account.locale || 'en-US';
             const onKeyword = this.account.onKeywordInLanguage || '';
@@ -74,6 +72,13 @@ module.exports = function (RED) {
 				return devices;
 			};
 
+			// A Custom step may be a direct reference to msg.payload. Keep it intact for Catch.
+			const findTargets = ({ devices, device }, allowEmpty = false) => {
+				if (Array.isArray(devices)) return findAll(devices);
+				const single = devices || device;
+				return allowEmpty && !single ? [] : findAll([single]);
+			};
+
 			async function nativizeNode(node) {
 				const invalid = (expected) => new Error(`invalid sequence node: "${JSON.stringify(node)}" expected layout: "${JSON.stringify(expected)}"`);
 				const check = (template) => { if (!tools.matches(node, template)) throw invalid(template); };
@@ -82,12 +87,8 @@ module.exports = function (RED) {
 
 				switch (node.type) {
 					case 'speak': {
-						if (!Array.isArray(node.payload.devices)) {
-							const single = node.payload.devices || node.payload.device;
-							node.payload.devices = single ? [single] : [];
-						}
 						checkPayload({ type: '', text: '' });
-						const devices = findAll(node.payload.devices);
+						const devices = findTargets(node.payload, true);
 
 						switch (node.payload.type) {
 							case 'regular':
@@ -149,12 +150,8 @@ module.exports = function (RED) {
 						}
 					}
 					case 'speakAtVolume': {
-						if (!Array.isArray(node.payload.devices)) {
-							const single = node.payload.devices || node.payload.device;
-							node.payload.devices = single ? [single] : [];
-						}
 						checkPayload({ type: '', text: '', /*mode: '',*/ volume: undefined });
-						const devices = findAll(node.payload.devices);
+						const devices = findTargets(node.payload, true);
 						if(devices.length === 0) return undefined;
 
 						let devicesWithVolume = [];
@@ -271,12 +268,8 @@ module.exports = function (RED) {
 						}
 					}
 					case 'textCommand': {
-						if (!Array.isArray(node.payload.devices)) {
-							const single = node.payload.devices || node.payload.device;
-							node.payload.devices = single ? [single] : [];
-						}
 						checkPayload({ text: '' });
-						const devices = findAll(node.payload.devices);
+						const devices = findTargets(node.payload, true);
 
 						if (devices.length === 0) return undefined;
 						if (devices.length === 1) return {
@@ -307,9 +300,7 @@ module.exports = function (RED) {
 						});
 					}
 					case 'stop': {
-						if (!Array.isArray(node.payload.devices)) node.payload.devices = [node.payload.devices || node.payload.device];
-						checkPayload({ devices: [] });
-						const devices = findAll(node.payload.devices);
+						const devices = findTargets(node.payload);
 						if(devices.length === 0) return undefined;
 
 						return {
@@ -328,9 +319,8 @@ module.exports = function (RED) {
 						};
 					}
 					case 'prompt': {
-						if (!Array.isArray(node.payload.devices)) node.payload.devices = [node.payload.devices || node.payload.device];
-						checkPayload({ type: '', devices: [] });
-						const devices = findAll(node.payload.devices);
+						checkPayload({ type: '' });
+						const devices = findTargets(node.payload);
 						if(devices.length === 0) return undefined;
 
 						if (devices.length === 1) return {
@@ -359,9 +349,8 @@ module.exports = function (RED) {
 						});
 					}
 					case 'phrase': {
-						if (!Array.isArray(node.payload.devices)) node.payload.devices = [node.payload.devices || node.payload.device];
-						checkPayload({ category: '', devices: [] });
-						const devices = findAll(node.payload.devices);
+						checkPayload({ category: '' });
+						const devices = findTargets(node.payload);
 						if(devices.length === 0) return undefined;
 
 						if (devices.length === 1) return {
@@ -393,9 +382,8 @@ module.exports = function (RED) {
 						});
 					}
 					case 'sound': {
-						if (!Array.isArray(node.payload.devices)) node.payload.devices = [node.payload.devices || node.payload.device];
-						checkPayload({ sound: '', devices: [] });
-						const devices = findAll(node.payload.devices);
+						checkPayload({ sound: '' });
+						const devices = findTargets(node.payload);
 						if(devices.length === 0) return undefined;
 
 						if (devices.length === 1)	return {
@@ -428,11 +416,10 @@ module.exports = function (RED) {
 						});
 					}
 					case 'volume': {
-						if (!Array.isArray(node.payload.devices)) node.payload.devices = [node.payload.devices || node.payload.device];
-						checkPayload({ value: undefined, /*mode: '',*/ devices: [] });
+						checkPayload({ value: undefined });
 						const volume = Number(node.payload.value);
 						if (Number.isNaN(volume)) throw invalid();
-						const devices = findAll(node.payload.devices);
+						const devices = findTargets(node.payload);
 						if (devices.length === 0) return undefined;
 
 						if(node.payload.mode === 'add')
@@ -694,25 +681,14 @@ module.exports = function (RED) {
 				}
 			}
 
-			nativizeNode(evaluated).then(native => {
+			return nativizeNode(evaluated).then(native => {
 				if(!native) { warn('no devices'); return; }
 
-				log(`request: "${JSON.stringify(native)}"`);
-
-				alexa.sendSequenceNodeExt(native).then(response => {
+				return alexa.sendSequenceNodeExt(native).then(response => {
 					if(!tools.matches(response, { message: '' })) return response;
-					throw new Error(`Response: ${response.message}`);
-				}).then(send).catch(e => {
-					error(e);
-					log(`raw: "${JSON.stringify(raw)}"`);
-					log(`evaluated: "${JSON.stringify(evaluated)}"`);
-					log(`native: "${JSON.stringify(native)}"`);
-				});
-			}).catch(e => {
-				error(e);
-				log(`raw: "${JSON.stringify(raw)}"`);
-				log(`evaluated: "${JSON.stringify(evaluated)}"`);
-			});
+					throw new Error('Request failed');
+				}).then(send);
+			}).catch(error);
 		});
 	}
 	RED.nodes.registerType("alexa-remote-routine", AlexaRemoteRoutine);

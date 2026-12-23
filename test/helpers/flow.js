@@ -26,6 +26,34 @@ function account(...responses) {
 	};
 }
 
+// Let alexa-remote2 handle the HTTP response, including empty bodies and retries.
+function mockHttp(t, owner, ...responses) {
+	delete owner.alexa.httpsGet;
+	owner.alexa.baseUrl = 'example.invalid';
+	owner.alexa.lastAuthCheck = Date.now();
+	t.mock.method(require('node:https'), 'request', ({ method, path }, respond) => {
+		const request = new EventEmitter();
+		let body;
+		request.write = data => { body = JSON.parse(data); };
+		request.end = () => {
+			owner.requests.push({ method, url: path, body });
+			assert.ok(responses.length, 'unexpected HTTP request');
+			const reply = responses.shift();
+			if (reply instanceof Error) {
+				request.emit('error', reply);
+				request.emit('close');
+				return;
+			}
+			const { statusCode, text } = reply;
+			const response = Object.assign(new EventEmitter(), { statusCode, headers: {} });
+			respond(response);
+			if (text) response.emit('data', Buffer.from(text));
+			response.emit('end');
+		};
+		return request;
+	});
+}
+
 // Exercise the registered node, including common.js status and close handlers.
 function mount(t, kind, owner, options, util) {
 	const events = new EventEmitter();
@@ -71,4 +99,4 @@ function mount(t, kind, owner, options, util) {
 	};
 }
 
-module.exports = { account, mount };
+module.exports = { account, mockHttp, mount };

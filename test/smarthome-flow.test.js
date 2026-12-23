@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const common = require('../lib/common');
-const { account, mount } = require('./helpers/flow');
+const { account, mockHttp, mount } = require('./helpers/flow');
 
 function smarthome(t, owner, option, value = [], outputs = 1) {
 	// httpsGetPromise passes an extra leading noCheck flag to the transport.
@@ -25,6 +25,33 @@ function appliances(...responses) {
 	devices.set('E1', { entityId: 'E1', applianceId: 'A1', type: 'APPLIANCE', name: 'Desk lamp' });
 	devices.set('E2', { entityId: 'E2', applianceId: 'A2', type: 'APPLIANCE', name: 'Heater' });
 	return owner;
+}
+
+for (const [what, label] of [['device', 'Device'], ['group', 'Group'], ['allDevices', 'All Devices']]) {
+	test(`Forget ${label} reports an empty failure and accepts an empty success`, async t => {
+		const owner = appliances();
+		owner.alexa.smarthomeSimplifiedByEntityIdExt.set('G1', { type: 'GROUP', groupId: 'group.office' });
+		const node = smarthome(t, owner, 'forget', { what, entity: { type: 'msg', value: 'payload' } });
+		mockHttp(t, owner, { statusCode: 404 }, { statusCode: 204 });
+		const payload = what === 'group' ? 'G1' : 'E1';
+		await node.input({ payload });
+		assert.deepEqual(node.sent, []);
+		await node.input({ payload });
+		assert.deepEqual(node.errors, [`Alexa Smarthome → Forget ${label}: no body`]);
+		assert.deepEqual(node.sent, [{ payload: { success: true } }]);
+	});
+}
+
+for (const [option, label] of [['query', 'Query'], ['action', 'Action']]) {
+	test(`Smarthome ${label} reports a failed request without the server message`, async t => {
+		const owner = appliances({ message: 'private detail' });
+		const node = smarthome(t, owner, option, [{ entity: 'E1', action: 'turnOn' }]);
+		const msg = { topic: 'light', payload: false };
+		await node.input(msg);
+		assert.deepEqual(node.errors, [`Alexa Smarthome → ${label}: Request failed`]);
+		assert.equal(node.errorInputs[0], msg);
+		assert.deepEqual(node.sent, []);
+	});
 }
 
 function state(entityId, properties) {

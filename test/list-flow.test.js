@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mount } = require('./helpers/flow');
+const { account, mockHttp, mount } = require('./helpers/flow');
 
 function list(t, owner, option, value) {
 	return mount(t, 'list', owner, { config: { option, value } });
@@ -81,6 +81,16 @@ test('a string version is rejected before editing a list item', async t => {
 	assert.equal(node.errors.length, 1);
 	assert.match(node.errors[0], /number 'version'/);
 	assert.equal(node.statuses.at(-1).fill, 'red');
+});
+
+test('removeItem includes the real HTTP status once without exposing the response body', async t => {
+	const owner = account();
+	const node = list(t, owner, 'removeItem', { list: 'L1', item: 'I1', version: 7 });
+	mockHttp(t, owner, { statusCode: 409, text: '{"message":"private detail"}' });
+	await node.input({});
+	assert.deepEqual(node.errors, ['Alexa List → Remove Item: Request failed (HTTP 409)']);
+	assert.deepEqual(node.sent, []);
+	assert.match(node.statuses.at(-1).text, /HTTP 409/);
 });
 
 test('removeItem reports a version conflict without sending a success message', async t => {
