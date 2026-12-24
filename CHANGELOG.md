@@ -3,9 +3,11 @@
     - **Breaking changes**
         - Node.js **22.19.0** or later is required, up from 16.0.0. Check the runtime used by Node-RED before [upgrading from 5.1.2](README.md#upgrading-from-512).
         - Failed Alexa requests with an empty response body now go to **Catch** instead of sending `null` as a successful result. Check flows that treated any output as confirmation. Successful HTTP 204 responses still count as success.
+        - If a required field is missing or has the wrong type in a query response, **Alexa Echo** and **Alexa Other** now report the error to **Catch** with the original message. Update flows that checked for `undefined` on the normal output. Empty lists (`[]`) remain valid list results.
     - **New features**
         - **Alexa Event → Do Not Disturb** reports `msg.payload.enabled`, including `false` when turned off. Existing **Unknown Command** and **All Events (raw data)** flows still receive the same change in their original formats.
         - **Alexa Routine → Disable automatic retries** lets you skip the delayed retry for rate limits and HTTP 503 on a single node. Existing nodes keep the default retry.
+        - **Alexa Init → Push Diagnostics** lets you compare push registration and connection attempts with incoming commands and **Alexa Event** outputs. A successful registration alone does not confirm event delivery.
         - Added contextual editor hints and expanded the English and German help for all eight nodes. Proxy sign-in now has an English confirmation page.
     - **Fixes**
         - JSONata inputs now finish evaluating before the node uses them on Node-RED 4 and 5. Evaluation errors reach **Catch** without sending a partial command.
@@ -13,6 +15,7 @@
         - Resetting or closing an account prevents late callbacks from restoring a previous session’s status or delivering events from the old client.
         - Alexa request errors identify the node and action and include the HTTP status when available. HTTP debug messages omit request paths and response bodies.
         - **Alexa Echo** preserves dynamic device inputs and saved Bluetooth selections when the editor refreshes its lists.
+        - **Alexa Echo** now rejects unsupported music commands such as `stop` before sending a device request instead of waiting indefinitely for a reply.
         - **Alexa Routine** keeps comparisons such as `A<B, C>D` in the announcement display without changing the spoken text.
         - Editor requests for cached account data and sounds now use `writeHead` instead of `writeHeader`, which Node.js 26 removed.
     - **Dependencies and packaging**
