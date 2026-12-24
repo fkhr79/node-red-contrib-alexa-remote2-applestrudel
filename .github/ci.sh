@@ -15,7 +15,7 @@ snapshot() {
 if [[ $1 == install ]]; then
   export npm_config_audit=false npm_config_fund=false npm_config_update_notifier=false
   export npm_config_engine_strict=true npm_config_ignore_scripts=true
-  npm pack --silent --pack-destination /work
+  npm pack --json --ignore-scripts --pack-destination /work | node .github/check-package.cjs /work
   mkdir "$profile"
   printf '%s\n' '{"name":"package-test","private":true}' > "$profile/package.json"
   if [[ $VERSION == 22.18.0 ]]; then

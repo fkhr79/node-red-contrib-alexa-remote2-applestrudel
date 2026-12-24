@@ -55,6 +55,21 @@
 		"echo"
 	],
 	"license": "MIT",
+	"files": [
+		"lib/*.js",
+		"lib/auth/*.js",
+		"lib/cookie-success.html",
+		"nodes/*.js",
+		"nodes/*.html",
+		"nodes/icons/*.png",
+		"nodes/locales/*/*.json",
+		"nodes/locales/*/*.html",
+		"CHANGELOG.md",
+		"examples.md",
+		"get_cookie.md",
+		"Bug.md",
+		"Question.md"
+	],
 	"node-red": {
 		"nodes": {
 			"alexa-remote-account": "nodes/alexa-remote-account.js",
