@@ -2,7 +2,7 @@
 - **6.0.0 (unreleased)**
     - **Breaking changes**
         - Node.js **22.19.0** or later is required, up from 16.0.0. Check the runtime used by Node-RED before [upgrading from 5.1.2](README.md#upgrading-from-512).
-        - Failed Alexa requests with an empty response body now go to **Catch** instead of sending `null` as a successful result. Check flows that treated any output as confirmation. Successful HTTP 204 responses still count as success.
+        - Failed Alexa requests with an empty response body now go to **Catch**. In 5.1.2, `msg.payload` could be `null` for routines or `undefined` when pairing a Bluetooth device or deleting a notification. Check flows that treated any output as confirmation. Successful HTTP 204 responses still count as success.
         - If a required field is missing or has the wrong type in a query response, **Alexa Echo** and **Alexa Other** now report the error to **Catch** with the original message. Update flows that checked for `undefined` on the normal output. Empty lists (`[]`) remain valid list results.
     - **New features**
         - **Alexa Event → Do Not Disturb** reports `msg.payload.enabled`, including `false` when turned off. Existing **Unknown Command** and **All Events (raw data)** flows still receive the same change in their original formats.

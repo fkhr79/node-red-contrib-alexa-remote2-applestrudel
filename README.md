@@ -104,7 +104,7 @@ On managed systems, check the platform’s restore procedure **before upgrading*
 2. **Update the runtime if needed.** Use Node.js **22.19.0 or later**, or a Docker image or Home Assistant app that includes it. Keep the existing data volume. Some nodes may [need rebuilding](https://nodered.org/docs/faq/node-versions#upgrading-nodejs) after a Node.js change. Start Node-RED and recheck the [startup log](#where-to-find-the-node-red-log).
 3. **Verify 5.1.2 first.** Confirm that **Menu → Manage palette → Nodes** shows 5.1.2. Check the account status and run a familiar flow. If anything fails, stop here.
 
-   - Review the [changes to error handling](CHANGELOG.md). In 6.0.0, failed Alexa requests with an empty response body go to **Catch** instead of sending `null` on the normal output. Check any flow that treats an output as confirmation.
+   - Review the [changes to error handling](CHANGELOG.md). In 5.1.2, a failed Alexa request with an empty response body could still produce a message with `msg.payload` set to `null` or `undefined`. In 6.0.0, these errors go to **Catch** instead. Check any flow that treats a message on the normal output as confirmation.
    - **Immediately before step 4**, check that your backup matches the working installation. If the runtime, flows, settings or other files have changed, repeat step 1 with a separate backup, then restart Node-RED.
 
 4. **Update Applestrudel in place.** Use **Manage palette → Nodes** to update `node-red-contrib-alexa-remote2-applestrudel` to 6.0.0. Do not remove the nodes from your flows.
