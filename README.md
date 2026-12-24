@@ -102,9 +102,13 @@ On managed systems, check the platform’s restore procedure **before upgrading*
 
 1. **Back up 5.1.2.** Record the working versions and stop Node-RED. Save the entire `User directory` shown in the startup log, including hidden files, flows, credentials, settings, package files and installed modules. Keep the matching runtime or image. Store the backup securely, including any external projects, credential encryption key and Alexa session file. A flow export alone is not enough.
 2. **Update the runtime if needed.** Use Node.js **22.19.0 or later**, or a Docker image or Home Assistant app that includes it. Keep the existing data volume. Some nodes may [need rebuilding](https://nodered.org/docs/faq/node-versions#upgrading-nodejs) after a Node.js change. Start Node-RED and recheck the [startup log](#where-to-find-the-node-red-log).
-3. **Verify 5.1.2 first.** Confirm that **Menu → Manage palette → Nodes** shows 5.1.2. Check the account status and run a familiar flow. If anything fails, stop here. If you changed the runtime, repeat step 1 with a separate backup of this working setup, then restart Node-RED.
+3. **Verify 5.1.2 first.** Confirm that **Menu → Manage palette → Nodes** shows 5.1.2. Check the account status and run a familiar flow. If anything fails, stop here.
+
+   - Review the [changes to error handling](CHANGELOG.md). In 6.0.0, failed Alexa requests with an empty response body go to **Catch** instead of sending `null` on the normal output. Check any flow that treats an output as confirmation.
+   - **Immediately before step 4**, check that your backup matches the working installation. If the runtime, flows, settings or other files have changed, repeat step 1 with a separate backup, then restart Node-RED.
+
 4. **Update Applestrudel in place.** Use **Manage palette → Nodes** to update `node-red-contrib-alexa-remote2-applestrudel` to 6.0.0. Do not remove the nodes from your flows.
-5. **Restart Node-RED.** Check the installed version, look for missing node types or errors, and repeat the same flow. If you use events, check that one change triggers your automation only once. Review the [changes to error handling](CHANGELOG.md).
+5. **Restart Node-RED.** Check the installed version, look for missing node types or errors, and repeat the same flow. If you use events, check that one change triggers your automation only once.
 
 ### Rolling back
 
