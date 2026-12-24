@@ -1,4 +1,23 @@
 **node-red-contrib-alexa-remote2-applestrudel**
+- **6.0.0 (unreleased)**
+    - **Breaking changes**
+        - Node.js **22.19.0** or later is required, up from 16.0.0. Check the runtime used by Node-RED before [upgrading from 5.1.2](README.md#upgrading-from-512).
+        - Failed Alexa requests with an empty response body now go to **Catch** instead of sending `null` as a successful result. Check flows that treated any output as confirmation. Successful HTTP 204 responses still count as success.
+    - **New features**
+        - **Alexa Event → Do Not Disturb** reports `msg.payload.enabled`, including `false` when turned off. Existing **Unknown Command** and **All Events (raw data)** flows still receive the same change in their original formats.
+        - **Alexa Routine → Disable automatic retries** lets you skip the delayed retry for rate limits and HTTP 503 on a single node. Existing nodes keep the default retry.
+        - Added contextual editor hints and expanded the English and German help for all eight nodes. Proxy sign-in now has an English confirmation page.
+    - **Fixes**
+        - JSONata inputs now finish evaluating before the node uses them on Node-RED 4 and 5. Evaluation errors reach **Catch** without sending a partial command.
+        - **Alexa Smarthome** keeps successful replies on their assigned outputs when another device fails. Shared outputs omit missing replies.
+        - Resetting or closing an account prevents late callbacks from restoring a previous session’s status or delivering events from the old client.
+        - Alexa request errors identify the node and action and include the HTTP status when available. HTTP debug messages omit request paths and response bodies.
+        - **Alexa Echo** preserves dynamic device inputs and saved Bluetooth selections when the editor refreshes its lists.
+        - **Alexa Routine** keeps comparisons such as `A<B, C>D` in the announcement display without changing the spoken text.
+        - Editor requests for cached account data and sounds now use `writeHead` instead of `writeHeader`, which Node.js 26 removed.
+    - **Dependencies and packaging**
+        - Pinned `alexa-remote2` to `9.0.0`, `alexa-cookie2` to `5.0.7` and `tough-cookie` to `6.1.1`.
+        - Added package content and integrity checks, offline flow tests and [upgrade and restore checks](README.md#rolling-back).
 - **5.1.2**
     - Project maintenance transferred from @bbindreiter to @fkhr79 on December 13, 2026.
     - Updated repository and issue tracker URLs to reflect the new ownership.

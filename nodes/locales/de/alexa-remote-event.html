@@ -9,14 +9,47 @@ Im **Alexa Account** die Option **Events** einschalten. Der Empfang beginnt bei 
 
 `msg.payload` enthält den ersten vom Ereignis gelieferten Wert. Bei Geräteereignissen kann, sofern vorhanden, nach `msg.payload.deviceSerialNumber` gefiltert werden.
 
-- **Volume Change** meldet `volume` und `isMuted`. **Do Not Disturb** liefert `enabled` (`true` für ein, `false` für aus) sowie, falls vorhanden, `deviceSerialNumber` und `deviceType`. Den Wahrheitswert ausdrücklich prüfen, damit das Ausschalten nicht verloren geht.
+- **Volume Change** meldet `volume` und `isMuted`. **Do Not Disturb** liefert `enabled` (`true` für ein, `false` für aus) sowie, falls vorhanden, `deviceSerialNumber` und `deviceType`.
 - **Notification Change** meldet `eventType` und `notificationId`. **Todo List Change** liefert `listId` und `listItemId`. Es handelt sich um Hinweise auf Änderungen, nicht um vollständige Datensätze.
 - **Connect** hat keinen Payload-Wert. **Disconnect** meldet, ob ein neuer Versuch folgt. **Error** meldet einen Fehler der Push-Verbindung. **Device Connection Change** betrifft dagegen ein einzelnes Gerät.
 - **All Events (raw data)** liefert Push-Befehle in `msg.payload.command` und deren Daten in `msg.payload.payload`, nicht sämtliche Verbindungsereignisse. **Unknown Command** liefert nur den Befehlsnamen, aus Kompatibilitätsgründen auch `PUSH_DND_STATE_CHANGE`.
 
 ### Details
 
-Pro Ereignis einen Node verwenden. Beispiel: **Do Not Disturb** wählen und in einem Switch `msg.payload.enabled` mit getrennten Regeln auf die Wahrheitswerte `true` und `false` prüfen. Ein weiterer Node für Rohdaten oder unbekannte Befehle kann dieselbe Änderung empfangen. Der kurze Status `event fired!` zeigt den Empfang an, keinen gespeicherten Gerätezustand.
+Pro Ereignis einen Node verwenden. Der kurze Status `event fired!` zeigt den Empfang an, keinen gespeicherten Gerätezustand.
+
+### Beispiel: „Nicht stören“ ausschalten
+
+Je nach **Command** liefert dieselbe Änderung unterschiedliche Werte in `msg.payload`. Pro Automatisierung nur eine Variante verwenden, damit sie nicht doppelt auslöst.
+
+**Unknown Command** (bestehende Flows): `"PUSH_DND_STATE_CHANGE"` ist nur der Befehlsname. Er sagt nicht, ob „Nicht stören“ ein- oder ausgeschaltet wurde.
+
+**All Events (raw data)**: zuerst `msg.payload.command` prüfen, dann `msg.payload.payload.enabled` auslesen.
+
+```json
+{
+  "command": "PUSH_DND_STATE_CHANGE",
+  "payload": {
+    "destinationUserId": "user",
+    "dopplerId": {
+      "deviceSerialNumber": "A",
+      "deviceType": "Echo"
+    },
+    "enabled": false
+  }
+}
+```
+
+**Do Not Disturb** (neu in 6.0.0): in einem Switch `msg.payload.enabled` mit getrennten Regeln auf die Wahrheitswerte `true` und `false` prüfen. Hier bedeutet `false` „aus“ und ist kein fehlender Wert.
+
+```json
+{
+  "destinationUserId": "user",
+  "deviceSerialNumber": "A",
+  "deviceType": "Echo",
+  "enabled": false
+}
+```
 
 ### Weitere Informationen
 

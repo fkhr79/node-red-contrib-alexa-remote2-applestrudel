@@ -19,6 +19,7 @@
 
 <p align="center">
   <a href="#installation"><strong>Install</strong></a>&nbsp;·
+  <a href="#upgrading-from-512">Upgrade</a>&nbsp;·
   <a href="#setup">Setup</a>&nbsp;·
   <a href="examples.md">Examples</a>&nbsp;·
   <a href="#troubleshooting">Help</a>
@@ -47,12 +48,16 @@ and for trusting me to continue its development.
 
 ## Requirements
 
-For a new installation, use **Node.js 24 LTS**, as [recommended by Node-RED](https://nodered.org/docs/faq/node-versions).
+**Applestrudel 6.0.0 (unreleased) requires Node.js 22.19.0 or later.** For a new installation, use **Node.js 24 LTS**, as [recommended by Node-RED](https://nodered.org/docs/faq/node-versions).
 
-Already running Node-RED? [Check your Node-RED and Node.js versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#the-three-main-versions). Applestrudel’s own minimum is Node.js **16.0.0**, but your Node-RED version can require more:
+Applestrudel 5.1.2 requires Node.js 16.0.0 or later. [Node-RED 4.1.20](https://github.com/node-red/node-red/blob/4.1.20/packages/node_modules/node-red/package.json) requires at least 18.5.0 and [Node-RED 5.x](https://nodered.org/blog/2026/06/09/version-5-0-released#nodejs-24) requires 22.9.0 or later. **Node-RED can start successfully even if its Node.js version is too old for Applestrudel 6.**
 
-- [Node-RED 5.x](https://nodered.org/blog/2026/06/09/version-5-0-released#nodejs-24) requires Node.js **22.9.0** or later.
-- The [Node-RED 4.x package](https://github.com/node-red/node-red/blob/4.1.20/packages/node_modules/node-red/package.json) specifies Node.js **18.5.0** or later.
+Check `Node.js` and `Node-RED version` in the latest [Node-RED startup log](#where-to-find-the-node-red-log). A terminal on the host may use a different Node.js version.
+
+- **Docker:** check the Node-RED container logs. The image tag alone may not tell you the exact Node.js version.
+- **Home Assistant:** open **Settings → Apps → Node-RED → Logs** (formerly **Add-ons**), not the Home Assistant Core log.
+
+If the Palette Manager says `Install failed`, check the log for `EBADENGINE`. The Palette Manager uses npm’s `--engine-strict` check by default. It rejects 6.0.0 even on Node.js **22.18.0**. [Check the versions](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki/Versions-and-Logs#the-three-main-versions) and update the runtime rather than forcing the installation.
 
 ## Choose a Sign-in Method
 
@@ -85,9 +90,27 @@ In **Alexa Account → Auth Method**, choose how Node-RED signs in to Amazon:
 
 ## Installation
 
-If you're switching from another Alexa package, [migrate first](#migration-from-older-packages).
+[Check the Node.js requirements](#requirements) first. Already using Applestrudel? [Upgrade from 5.1.2](#upgrading-from-512). If you're switching from another Alexa package, [migrate first](#migration-from-older-packages).
 
 For a **first install**, open **Menu → Manage palette → Install** in Node-RED. Search for `node-red-contrib-alexa-remote2-applestrudel` and click **Install**. When the Alexa nodes appear, go to [Setup](#setup).
+
+## Upgrading from 5.1.2
+
+You can prepare now. Wait for the 6.0.0 release before step 4.
+
+On managed systems, check the platform’s restore procedure **before upgrading**. For example, the [Home Assistant Node-RED app 22.2.2](https://github.com/hassio-addons/app-node-red/blob/v22.2.2/node-red/config.yaml) excludes `node_modules` from its backup. Verify that a restore brings back the right package versions before relying on it.
+
+1. **Back up 5.1.2.** Record the working versions and stop Node-RED. Save the entire `User directory` shown in the startup log, including hidden files, flows, credentials, settings, package files and installed modules. Keep the matching runtime or image. Store the backup securely, including any external projects, credential encryption key and Alexa session file. A flow export alone is not enough.
+2. **Update the runtime if needed.** Use Node.js **22.19.0 or later**, or a Docker image or Home Assistant app that includes it. Keep the existing data volume. Some nodes may [need rebuilding](https://nodered.org/docs/faq/node-versions#upgrading-nodejs) after a Node.js change. Start Node-RED and recheck the [startup log](#where-to-find-the-node-red-log).
+3. **Verify 5.1.2 first.** Confirm that **Menu → Manage palette → Nodes** shows 5.1.2. Check the account status and run a familiar flow. If anything fails, stop here. If you changed the runtime, repeat step 1 with a separate backup of this working setup, then restart Node-RED.
+4. **Update Applestrudel in place.** Use **Manage palette → Nodes** to update `node-red-contrib-alexa-remote2-applestrudel` to 6.0.0. Do not remove the nodes from your flows.
+5. **Restart Node-RED.** Check the installed version, look for missing node types or errors, and repeat the same flow. If you use events, check that one change triggers your automation only once. Review the [changes to error handling](CHANGELOG.md).
+
+### Rolling back
+
+Stop Node-RED and keep the upgraded profile separate. Restore the complete working 5.1.2 backup into an **empty** user directory with its matching runtime and external files. Start only the restored instance. Confirm that the palette shows **5.1.2**, check the account and run the same flow. Reinstalling the old package alone does not restore your flows or settings.
+
+**Test coverage:** On Linux x64, we replaced the published 5.1.2 package with a development build, restarted Node-RED and restored a full profile copy. The offline test passed with Node-RED **4.1.20** and **5.0.12**, each on Node.js **22.19.0** and **24.24.0**. Both packages still reported 5.1.2. The [release tests](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues/279) for the actual Palette Manager upgrade, Docker images, Home Assistant and ARM are still pending. The offline test does not check Amazon sign-in.
 
 ## Migration from Older Packages
 
