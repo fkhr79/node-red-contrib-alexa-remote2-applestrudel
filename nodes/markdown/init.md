@@ -2,13 +2,17 @@ Connects, updates or disconnects the Alexa account shared by the selected nodes.
 
 ### Inputs
 
-Each message triggers the selected **Option**. Only **Initialise** with **Proxy** reads `msg.payload`: a previous sign-in result containing `loginCookie` takes precedence over **File Path**. Otherwise a simple Inject is enough.
+Each message triggers the selected **Option**. A simple Inject is enough for most actions.
+
+- **Initialise** with **Proxy**: a previous sign-in result containing `loginCookie` in `msg.payload` takes precedence over **File Path**.
+- **Push Diagnostics**: send the string `start` in `msg.payload` to begin or `stop` to finish. Any other value, such as a timestamp, reads the current or last result.
 
 ### Outputs
 
 - **Initialise**, **Fresh Authentication** and **Refresh Cookie** can return private sign-in data in `msg.payload`. Leave the output disconnected unless needed. Never send it to Debug or a log.
 - **Update Cached State** and **Reset** send a message with `msg.payload` set to `undefined`, not the original payload or a list of devices.
 - **Interval Info** returns `msg.payload.message` plus `start` and `end` (Unix time in milliseconds) and `interval` (duration in milliseconds). These are calculated values, not proof of an active timer.
+- **Push Diagnostics** returns a new `msg.payload` with the status and available measurements, without input fields, message content or device IDs. Use a separate Alexa Init node for this option and connect only its output to Debug.
 
 ### Details
 
@@ -18,6 +22,22 @@ Each message triggers the selected **Option**. Only **Initialise** with **Proxy*
 - **Update Cached State** requires `ready`. It reloads data such as devices, notifications and routines without a new sign-in. On success the original refresh schedule resumes. To read devices, use Alexa Echo → Get → Device.
 - **Reset** stops the session, event subscriptions and automatic refresh for all nodes using the account. It does not delete the Proxy file. Use **Initialise** to reconnect.
 - **Interval Info** only reports timing. Use it while a refresh is scheduled, not to check account health.
+
+#### Push Diagnostics
+
+Enable **Events** in Alexa Account. The diagnostic node makes no requests and does not sign in or reconnect.
+
+1. To observe setup, turn off **Auto Init** and send `start` before sign-in. At `armed`, trigger **Initialise** on a separate node for the same account. `connecting` waits for the stream; `running` means observation has begun. Starting at `ready` observes the existing stream without recovering earlier data.
+2. Inject a timestamp, change the Echo's volume and read again after 30 seconds. Compare the changes. To check a later ping, wait over three minutes after the first ping.
+3. Send `stop` for final counts. Only one node can measure per account. Another `start` on that node replaces the window. The ten minutes include the wait for sign-in. **Reset** ends the window during sign-in or while connected. A disconnect, retry, client replacement, account refresh or account error also ends it. A push error before the stream opens gives `setup-error`. An `account-error` need not mean a disconnect.
+
+With **Events** on, the Node-RED log records each `Push attempt` even outside a measurement: `initial` for the first start, `retry` for the same push client or `replacement` for a new one. `connectionAttempt` matches the logged ID or is `null` if unknown. It identifies a start, not a successful connection. Counts cover the account during the window, not a single attempt or device. Late signals after a retry can affect both the counts and the library's `connected` flag.
+
+- `registrationAttempts` counts observed registrations. For the last one, compare `registrationHttpStatus`, `registrationRedirects` and `registrationFinalStatus`. `registrationResult` distinguishes a direct 200 or 204 (`http-ok`) from success only on a follow-up GET (`redirected`). A reused sign-in or a late start can leave it `unseen`.
+- `fromSetup` indicates a start before sign-in. `streamSeen` indicates an observed stream. `httpStatus` and `firstDataMs` (milliseconds from `start` to the first block) are `null` if not observed.
+- `pingCalls`, `pingsSent`, `pingAcks` and `pingErrors` count attempts, accepted sends, replies and errors, including the first ping if observed (`initialPing`). Neither a reply nor an open stream proves event delivery.
+- `dataChunks` includes framing, not pings. Compare `parserCalls`, valid `messages`, `invalidMessages` and decoded `commands`. A valid message may yield no command (`withoutCommand`). `unexpectedResponses` counts only explicit warnings; `pushErrors` counts push errors.
+- Compare `rawEvents`, `volumeEvents` and `activityEvents` with `rawSends`, `volumeSends` and `activitySends`. Each matching Alexa Event node counts its own sends.
 
 ### References
 

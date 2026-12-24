@@ -5,6 +5,7 @@ const EventEmitter = require('events');
 
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
+const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
 const pjson = require('../package.json')
 
 // we are building all sorts of json payloads to send to the webpage when
@@ -326,6 +327,7 @@ module.exports = function (RED) {
 		this.state = { code: 'UNINITIALISED', message: '' };
 		this.debugCb = tools.nodeGetDebugCb(this);
 		this.logCb = tools.nodeGetLogCb(this);
+		const logPushAttempt = createAttemptLog(this);
 		this.warnCb = tools.nodeGetWarnCb(this);
 		this.errorCb = tools.nodeGetErrorCb(this);
 
@@ -462,11 +464,18 @@ module.exports = function (RED) {
 
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
-			// The HTTP logger includes paths, request data and response bodies. Keep only
-			// status codes and fixed diagnostics; never associate a log with a pending input.
+			// Both libraries log sign-in data, including unprefixed JSON. Never forward
+			// arbitrary lines to Debug, even when the diagnostic window is closed.
 			config.logger = line => {
-				if (typeof line !== 'string' || line.startsWith('Alexa-Remote: Sending Request with ')) return;
-				if (!line.startsWith('Alexa-Remote: Response')) return this.debugCb(line);
+				if (typeof line !== 'string') return;
+				if (line.startsWith('Alexa-Cookie: ')) return recordRegistration(alexa, line);
+				// alexa-remote2 9.0.0 emits this exact line once at entry to connect(),
+				// also on retries. Its forced refresh after HTTP 403 has a different line.
+				if (line === 'Alexa-Remote: Update access token ...') return logPushAttempt(alexa);
+				if (line === 'Alexa-Remote: Initialize HTTP2 Push Connection' ||
+					line === 'Alexa-Remote HTTP2-PUSH: Initialization completed' ||
+					line === 'Alexa-Remote HTTP2-PUSH: Send Ping') return this.debugCb(line);
+				if (!line.startsWith('Alexa-Remote: Response')) return;
 				const status = /^Alexa-Remote: Response(?:: Status: | Status |: No body \(code=)([1-5]\d{2})\b/.exec(line);
 				if (status) return this.debugCb(`Alexa-Remote: HTTP ${status[1]}`);
 				if (/^Alexa-Remote: Response: (401 Unauthorized|503 \.\.\. Retrying once|Timeout|Closed)$/.test(line)) this.debugCb(line);
