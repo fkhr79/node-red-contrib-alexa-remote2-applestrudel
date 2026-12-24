@@ -77,7 +77,7 @@
 	"dependencies": {
 		"alexa-cookie2": "5.0.7",
 		"alexa-remote2": "9.0.0",
-		"tough-cookie": "5.1.2"
+		"tough-cookie": "6.1.1"
 	},
 	"engines": {
 		"node": ">=22.19.0"
