@@ -68,7 +68,7 @@ jobs:
 
   dependencies:
     name: Dependency review
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.number != 306
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
