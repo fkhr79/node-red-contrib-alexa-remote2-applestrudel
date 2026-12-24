@@ -5,6 +5,16 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    outputs:
+      artifact:
+        value: ${{ jobs.test.outputs.artifact }}
+      sha512:
+        value: ${{ jobs.test.outputs.sha512 }}
 
 permissions:
   contents: read
@@ -32,6 +42,8 @@ jobs:
       rejection: ${{ steps.suite.outputs.rejection }}
       minimum: ${{ steps.suite.outputs.minimum }}
       node24: ${{ steps.suite.outputs.node24 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      sha512: ${{ steps.suite.outputs.sha512 }}
     env:
       VERSION: ${{ matrix.node }}
       DIGEST: ${{ matrix.digest }}
@@ -42,6 +54,8 @@ jobs:
           persist-credentials: false
       - name: Install dependencies, then run tests without network access
         id: suite
+        env:
+          RELEASE: ${{ inputs.release }}
         shell: bash
         run: |
           IMAGE="node:${VERSION}-bookworm-slim@${DIGEST}"
@@ -52,8 +66,28 @@ jobs:
                    --user "$(id -u):$(id -g)" --env HOME=/tmp --env VERSION
                    --mount "type=bind,src=$work,dst=/work" --workdir /work/src)
           docker run "${options[@]}" "$IMAGE" bash .github/ci.sh install
+          # Only the release caller can keep the Node 24 installation archive.
+          if [[ $RELEASE == true && $CHECK == node24 ]]; then
+            archives=("$work"/*.tgz)
+            [[ ${#archives[@]} == 1 && -f ${archives[0]} && ! -L ${archives[0]} ]]
+            checksum=$(sha512sum "${archives[0]}")
+          fi
           docker run "${options[@]}" --network none "$IMAGE" bash .github/ci.sh test
+          if [[ $RELEASE == true && $CHECK == node24 ]]; then
+            [[ -f ${archives[0]} && ! -L ${archives[0]} && $(sha512sum "${archives[0]}") == "$checksum" ]]
+            echo "archive=${archives[0]}" >> "$GITHUB_OUTPUT"
+            echo "sha512=${checksum%% *}" >> "$GITHUB_OUTPUT"
+          fi
           echo "$CHECK=passed" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: inputs.release && env.CHECK == 'node24'
+        with:
+          name: npm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.suite.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   node26:
     name: Node.js 26 / Node-RED 4 and 5 (advisory)
