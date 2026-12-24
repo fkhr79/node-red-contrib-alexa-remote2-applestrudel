@@ -6,6 +6,7 @@
 		"update": "Requires ready. Reloads devices, routines and other account data without signing in again.",
 		"reset": "Disconnects every node using this account and stops automatic refresh. The Proxy file stays on disk. Use Initialise to reconnect.",
 		"interval": "Returns the calculated next refresh time in msg.payload without refreshing the account. Only meaningful while the refresh timer is running.",
+		"pushDiagnostics": "Enable Events. Send the string “start” in msg.payload to begin or “stop” to finish. A timestamp reads the result. Diagnostics does not sign in or reconnect.",
 		"privateOutput": "The output can contain sign-in data. Do not send it to Debug or a log."
 	}
 }

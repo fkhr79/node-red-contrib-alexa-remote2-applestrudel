@@ -3,13 +3,17 @@ Verbindet, aktualisiert oder trennt das gemeinsame Alexa-Konto.
 
 ### Eingaben
 
-Jede eingehende Nachricht löst die gewählte **Option** aus. Nur **Initialise** mit **Proxy** wertet `msg.payload` aus: Ein früheres Anmeldeergebnis mit `loginCookie` hat Vorrang vor **File Path**. Sonst genügt ein einfacher Inject.
+Jede eingehende Nachricht löst die gewählte **Option** aus. Meist genügt ein einfacher Inject.
+
+- **Initialise** mit **Proxy**: Ein früheres Anmeldeergebnis mit `loginCookie` in `msg.payload` hat Vorrang vor **File Path**.
+- **Push Diagnostics**: In `msg.payload` den Text `start` zum Starten oder `stop` zum Beenden senden. Jeder andere Wert, etwa ein Zeitstempel, liefert den aktuellen oder letzten Stand.
 
 ### Ausgaben
 
 - **Initialise**, **Fresh Authentication** und **Refresh Cookie** können private Anmeldedaten in `msg.payload` liefern. Den Ausgang nur bei Bedarf verbinden, nie mit Debug oder einem Protokoll.
 - **Update Cached State** und **Reset** senden eine Nachricht mit `msg.payload` gleich `undefined`, also weder die ursprünglichen Daten noch eine Geräteliste.
 - **Interval Info** liefert `msg.payload.message` sowie `start` und `end` (Unix-Zeit in Millisekunden) und `interval` (Dauer in Millisekunden). Die Berechnung belegt nicht, dass der Timer läuft.
+- **Push Diagnostics** liefert in einem neuen `msg.payload` den Status und verfügbare Messwerte ohne Eingabefelder, Nachrichteninhalte oder Gerätekennungen. Für diese Option einen eigenen Alexa Init verwenden und nur dessen Ausgang mit Debug verbinden.
 
 ### Details
 
@@ -19,6 +23,22 @@ Jede eingehende Nachricht löst die gewählte **Option** aus. Nur **Initialise**
 - **Update Cached State** erfordert `ready`. Lädt unter anderem Geräte, Benachrichtigungen und Routinen ohne neue Anmeldung. Bei Erfolg bleibt der bisherige Zeitplan erhalten. Für die Gerätedaten selbst Alexa Echo → Get → Device verwenden.
 - **Reset** beendet die Sitzung, den Ereignisempfang und die automatische Erneuerung für alle Nodes dieses Kontos. Die Proxy-Datei bleibt erhalten. Mit **Initialise** erneut verbinden.
 - **Interval Info** zeigt nur die Zeitberechnung. Die Angabe ist nur bei geplanter Erneuerung sinnvoll und sagt nichts über den Verbindungszustand aus.
+
+#### Push Diagnostics
+
+In Alexa Account **Events** aktivieren. Die Diagnose sendet keine Anfragen, meldet das Konto nicht an und baut die Verbindung nicht neu auf.
+
+1. Um den Aufbau zu beobachten, **Auto Init** ausschalten und vor der Anmeldung `start` senden. Bei `armed` über einen zweiten Node für dasselbe Konto **Initialise** auslösen. `connecting` wartet auf den Datenstrom, `running` zeigt den Beginn der Beobachtung an. Ein Start bei `ready` erfasst nur den bestehenden Datenstrom, keine früheren Daten.
+2. Einen Zeitstempel senden, die Lautstärke am Echo ändern und nach 30 Sekunden erneut abfragen. Die Änderungen vergleichen. Für einen weiteren Ping nach dem ersten Ping mehr als drei Minuten warten.
+3. Mit `stop` die Endwerte abrufen. Pro Konto kann nur ein Node messen. Ein erneutes `start` an diesem Node ersetzt die Messung. Die zehn Minuten schließen die Wartezeit bis zur Anmeldung ein. **Reset** beendet die Messung während der Anmeldung oder bei bestehender Verbindung. Ein Verbindungsabbruch, ein erneuter Versuch, der Austausch des Push-Clients, eine Kontoerneuerung oder ein Kontofehler beenden sie ebenfalls. Ein Push-Fehler vor dem Öffnen des Datenstroms ergibt `setup-error`. Ein `account-error` bedeutet nicht zwingend einen Verbindungsabbruch.
+
+Bei aktiven **Events** protokolliert Node-RED auch außerhalb einer Messung jeden `Push attempt`: `initial` beim ersten Start, `retry` beim selben Push-Client oder `replacement` bei einem neuen. `connectionAttempt` entspricht der protokollierten Kennung oder ist `null`, wenn sie unbekannt ist. Die Kennung belegt den Start, nicht den Erfolg. Die Zähler gelten für das Konto im Messzeitraum, nicht für einen einzelnen Versuch oder ein Gerät. Verspätete Signale können nach einem erneuten Versuch die Zähler und den von der Bibliothek gemeldeten Zustand `connected` beeinflussen.
+
+- `registrationAttempts` zählt beobachtete Registrierungen. Für die letzte Registrierung `registrationHttpStatus`, `registrationRedirects` und `registrationFinalStatus` vergleichen. `registrationResult` unterscheidet eine direkte Antwort mit 200 oder 204 (`http-ok`) von einem Erfolg erst beim nachfolgenden GET (`redirected`). Bei gespeicherter Anmeldung oder spätem Start kann der Wert `unseen` bleiben.
+- `fromSetup` zeigt einen Start vor der Anmeldung an, `streamSeen` einen beobachteten Datenstrom. `httpStatus` und `firstDataMs` (Millisekunden von `start` bis zum ersten Datenblock) sind `null`, wenn die Messwerte fehlen.
+- `pingCalls`, `pingsSent`, `pingAcks` und `pingErrors` zählen Versuche, angenommene Sendeaufträge, Bestätigungen und Fehler einschließlich des ersten Pings, sofern erfasst (`initialPing`). Weder eine Bestätigung noch ein offener Datenstrom belegen den Empfang von Ereignissen.
+- `dataChunks` zählt auch Rahmendaten, aber keine Pings. `parserCalls`, gültige `messages`, `invalidMessages` und erkannte `commands` vergleichen. Auch gültige Nachrichten können ohne Kommando bleiben (`withoutCommand`). `unexpectedResponses` zählt nur ausdrückliche Warnungen, `pushErrors` die Push-Fehler.
+- `rawEvents`, `volumeEvents` und `activityEvents` mit `rawSends`, `volumeSends` und `activitySends` vergleichen. Jeder passende Alexa-Event-Node zählt seine eigenen Ausgaben.
 
 ### Weitere Informationen
 

@@ -5,7 +5,9 @@ module.exports = function (RED) {
 		RED.nodes.createNode(this, input);
 		tools.assignNode(RED, this, ['account'], input);
 		tools.assign(this, ['option'], input);
-		if(!tools.nodeSetup(this, input, true)) return;
+		const diagnostics = this.option === 'pushDiagnostics';
+		if(!tools.nodeSetup(this, input, !diagnostics)) return;
+		if(diagnostics) return require('../lib/push-diagnostics').setup(this);
 
 		let closed = false;
 		this.on('close', () => { closed = true; });

@@ -84,7 +84,7 @@ In **Alexa Account → Auth Method**, choose how Node-RED signs in to Amazon:
 | **Alexa Smarthome** | Query and control smart home devices connected to Alexa |
 | **Alexa List** | Read and manage your Alexa Shopping and To-do lists |
 | **Alexa Other** | Miscellaneous queries: music providers, notifications, activity, etc. |
-| **Alexa Init** | Manually trigger or observe the account initialisation lifecycle |
+| **Alexa Init** | Control account initialisation or diagnose missing push events |
 
 ---
 
@@ -170,7 +170,7 @@ Click **Add**, **Done**, then **Deploy**. With **Proxy**, open the URL shown und
 
 Start with the message under your Alexa node or in its edit window. [Check the Node-RED log](#where-to-find-the-node-red-log) for warnings at the same time. The wording can vary by version.
 
-To run an **Alexa Init** action, select the same **Account** and choose the action under **Option**. Connect an **Inject** node to **Alexa Init**, click **Deploy**, then click the Inject button once. Leave the output of **Alexa Init** unconnected: it can contain sign-in data.
+To run an **Alexa Init** action, select the same **Account** and choose the action under **Option**. Connect an **Inject** node to **Alexa Init**, click **Deploy**, then click the Inject button once. Leave the output unconnected for sign-in actions: it can contain private sign-in data.
 
 <details>
 <summary>Why do I have to sign in again after a deploy or restart?</summary>
@@ -229,6 +229,30 @@ Check whether Node-RED restarted or your flow triggered **Initialise**. In the l
 Turn **Events** and **Auto Query Activities** on. Add two **Alexa Event** nodes for the same account. Set **Command** to **Volume Change** on one and **Device Activity** on the other, then **Deploy**.
 
 Change the Echo’s volume, then ask it a question. Each received event briefly shows `event fired!`. If only volume works, events are arriving but the activity check may not have found a matching record.
+
+With **Events** enabled, Node-RED logs `Push attempt` at info level when a connection attempt starts, even before `ready` or outside a diagnostic window. Each account node uses a random prefix and numbers attempts in order: `initial` for its first attempt, `retry` for the same push client and `replacement` for a new one. Sign-in and a token refresh after HTTP 403 do not count as attempts. A scheduled retry counts only when it starts.
+
+**Still no events?** Add a separate **Alexa Init** node for the same account, select **Push Diagnostics** and connect only this diagnostic output to **Debug**. Other Init actions can return private sign-in data. The diagnostic option makes no extra requests and returns no message content, input fields or device IDs.
+
+1. To capture setup, enable **Events**, turn off **Auto Init** and click **Deploy**. Inject the string `start` as `msg.payload` into **Push Diagnostics**. Wait for `armed`, then trigger **Initialise** on a separate **Alexa Init** node for the same account. A saved sign-in may skip registration (`unseen`). `connecting` waits for the stream; `running` means the stream is being observed, not that it has returned data. Starting when `ready` observes the existing stream only.
+2. Inject a timestamp to read a baseline. Change the Echo's volume, wait 30 seconds and read again. Repeat with a voice request. Compare the changes, not just totals: the first block may be framing only. To check a later ping, stay in the same window for over three minutes after the first ping.
+3. Inject `stop` to finish. Any other input except `start` reads the current or last result. Another `start` discards the previous window. The ten-minute limit includes waiting for sign-in. A push error before the stream opens ends the window with `setup-error`. A reset during sign-in, even while reading saved sign-in data, ends it with `reset`. Disconnects, account refreshes and account errors also end the window. An `account-error` can leave the connection open.
+
+For `no-stream` or `not-ready`, wait for the connection and try again. `events-disabled` means **Events** is off, `busy` means another node is measuring this account and `unsupported` means the library cannot be observed safely.
+
+| Compare | What the counts mean |
+| --- | --- |
+| `connectionAttempt` | Match this ID to `Push attempt` in the log. It identifies the start only and is `null` if no start was observed. A retry or replacement ends the previous window. |
+| `registrationAttempts`, `registrationHttpStatus`, `registrationRedirects`, `registrationFinalStatus` | Number of push registration attempts observed during sign-in; for the last attempt, the first status, number of 3xx responses and final non-redirect status. Missing codes are `null`. |
+| `registrationResult` | `unseen` (e.g. reused sign-in or late start), `pending`, `error` (no final response), `rejected` or `http-ok` (direct 200 or 204). `redirected` means a follow-up GET returned 200 or 204, not the original PUT. Neither a successful request nor an open stream proves event delivery. |
+| `fromSetup`, `streamSeen`, `httpStatus`, `firstDataMs` | Was the window armed before sign-in? Was a stream observed? The HTTP response code and time of the first data block (ms from `start`) are `null` if not observed. Starting late cannot recover setup. |
+| `initialPing`, `pingCalls`, `pingsSent`, `pingAcks`, `pingErrors` | The initial ping is `unseen`, `pending`, `ack` or `error`. Totals include it: compare attempts, accepted sends, successful replies and reported failures. Two replies including an initial `ack` confirm a later ping. Pending replies may be lost on disconnect. Neither a reply nor `connected` proves event delivery. |
+| `dataChunks` → `parserCalls` | Stream data can include framing and fragments. HTTP/2 pings do not count. A multipart boundary can send a truncated fragment to the parser. |
+| `messages`, `invalidMessages` → `commands` | The first two counts distinguish valid outer JSON objects from invalid or truncated input passed to the parser. A valid object can yield several commands or none (`withoutCommand`). |
+| `unexpectedResponses`, `pushErrors` | The first counts only explicit `unexpected-response` events, which may overlap other counts. Missing metadata can be skipped silently, even alongside a valid update. The second counts connection errors. |
+| `rawEvents`, `volumeEvents`, `activityEvents` → corresponding `rawSends`, `volumeSends`, `activitySends` | The library emits events; each matching **Alexa Event** node sends its own output. No matching node means zero sends. For raw events the option is **All Events (raw data)**. |
+
+`connected` shows the state reported by the library. Counts cover the entire account during the window, not a particular attempt, device or request. A retry reuses the push client, so late signals from the previous attempt can affect both the state and the counts. `autoQueryActivities` shows whether the extra activity check is enabled. Results can arrive later than the triggering command.
 
 </details>
 

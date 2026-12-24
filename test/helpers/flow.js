@@ -99,4 +99,28 @@ function mount(t, kind, owner, options, util) {
 	};
 }
 
-module.exports = { account, mockHttp, mount };
+// A successful HTTP status is not enough for reads that extract a response field.
+async function checkReadResponses(t, owner, node, key, valid, expected = valid) {
+	const wrongType = Array.isArray(valid) ? {} : [];
+	const invalid = [undefined, 'null', '{}', JSON.stringify({ [key]: null }), JSON.stringify({ [key]: wrongType })];
+	mockHttp(t, owner, ...invalid.map(text => ({ statusCode: 200, text })),
+		{ statusCode: 200, text: JSON.stringify({ [key]: valid }) });
+
+	for (const i of invalid.keys()) {
+		const msg = { topic: `request-${i}`, payload: false };
+		await node.input(msg);
+		assert.deepEqual(node.sent, []);
+		assert.equal(node.errors.length, i + 1);
+		assert.match(node.errors[i], /: unexpected response layout$/);
+		assert.equal(node.errorInputs[i], msg);
+		assert.equal(msg.payload, false);
+		assert.equal(node.statuses.at(-1).fill, 'red');
+	}
+
+	await node.input({ topic: 'retry' });
+	assert.equal(node.errors.length, invalid.length);
+	assert.deepEqual(node.sent, [{ topic: 'retry', payload: expected }]);
+	assert.equal(node.statuses.at(-1).fill, 'green');
+}
+
+module.exports = { account, mockHttp, mount, checkReadResponses };

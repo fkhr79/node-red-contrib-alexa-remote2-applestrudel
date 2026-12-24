@@ -1,4 +1,5 @@
 const tools = require('../lib/common.js');
+const { recordSend } = require('../lib/push-diagnostics');
 
 module.exports = function (RED) {
 	function AlexaRemoteEventNode(input) {
@@ -38,6 +39,7 @@ module.exports = function (RED) {
 				if(subscription?.onEvent !== onEvent || client !== this.account.alexa) return;
 				showActivity("green", "event fired!");
 				this.send({ payload: val });
+				recordSend(client, this.event);
 			};
 			subscription = { client, onEvent };
 			client.addListener(this.event, onEvent);
