@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const { EventEmitter } = require('node:events');
 const { readFileSync } = require('node:fs');
 const { account, mount } = require('./helpers/flow');
 
@@ -119,6 +120,41 @@ test('closing one listener neither silences its sibling nor resubscribes on READ
 	owner.alexa.emit('ws-volume-change', { volume: 3 });
 	assert.deepEqual(first.sent, [{ payload: { volume: 1 } }]);
 	assert.deepEqual(second.sent, [1, 2, 3].map(volume => ({ payload: { volume } })));
+});
+
+test('a dropped push stream reconnects automatically and delivers DND changes once', t => {
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	const owner = account();
+	const node = listen(t, owner, 'ws-dnd-state-change');
+	const sessions = [];
+	// Keep the real v9 retry, frame parser and event dispatcher. No login or socket.
+	owner.alexa.updateApiBearerToken = callback => callback(null);
+	t.mock.method(require('node:http2'), 'connect', (url, connected) => {
+		const stream = Object.assign(new EventEmitter(), { destroy() {} });
+		sessions.push({ connected, stream });
+		return Object.assign(new EventEmitter(), { request: () => stream, ping: cb => cb(), destroy() {} });
+	});
+	t.after(() => owner.alexa.resetExt());
+	const dopplerId = { deviceSerialNumber: 'A', deviceType: 'Echo' };
+	function deliver({ connected, stream }, enabled) {
+		connected();
+		stream.emit('response', { ':status': 200 });
+		const payload = JSON.stringify({ destinationUserId: 'user', dopplerId, enabled });
+		const resourceMetadata = JSON.stringify({ command: 'PUSH_DND_STATE_CHANGE', payload });
+		const frame = { directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } };
+		stream.emit('data', Buffer.from('------' + JSON.stringify(frame)));
+	}
+
+	owner.alexa.initPushConnection();
+	deliver(sessions[0], true);
+	sessions[0].stream.emit('close');
+	assert.equal(sessions.length, 1);
+	t.mock.timers.tick(1000);
+	assert.equal(sessions.length, 2);
+	deliver(sessions[1], false);
+	assert.deepEqual(node.sent, [true, false].map(enabled => ({
+		payload: { destinationUserId: 'user', ...dopplerId, enabled }
+	})));
 });
 
 test('reset prevents a late push retry and only the replacement client delivers events', t => {

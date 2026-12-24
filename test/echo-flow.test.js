@@ -1,11 +1,45 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mockHttp, mount } = require('./helpers/flow');
+const { account, mockHttp, mount, checkReadResponses } = require('./helpers/flow');
 
 function echo(t, owner, option, value) {
 	owner.alexa.deviceByIdExt.set('A', { serialNumber: 'A', accountName: 'Office', deviceType: 'Echo' });
 	return mount(t, 'echo', owner, { config: { option, value: { device: 'A', ...value } } });
 }
+
+for (const [what, key] of [
+	['device', 'devices'], ['notifications', 'notifications'], ['preferences', 'devicePreferences'],
+	['doNotDisturb', 'doNotDisturbDeviceStatusList'], ['wakeWord', 'wakeWords'], ['bluetooth', 'bluetoothStates'],
+]) {
+	test(`Echo ${what} rejects missing results but accepts an empty list for all devices`, async t => {
+		const owner = account();
+		const node = echo(t, owner, 'get', { what, device: 'ALEXA_ALL_DSN', cached: false });
+		await checkReadResponses(t, owner, node, key, []);
+	});
+
+	test(`Echo ${what} checks the response before selecting the requested device`, async t => {
+		const owner = account();
+		const node = echo(t, owner, 'get', { what, cached: false });
+		const item = what === 'device' ? { serialNumber: 'A' } : { deviceSerialNumber: 'A' };
+		await checkReadResponses(t, owner, node, key, [item], what === 'notifications' ? [item] : item);
+	});
+}
+
+test('Echo player info requires an object, not a missing field or list', async t => {
+	const owner = account();
+	const node = echo(t, owner, 'get', { what: 'playerInfo' });
+	await checkReadResponses(t, owner, node, 'playerInfo', { state: 'PAUSED' });
+});
+
+test('Echo reports an invalid notification entry with the original input', async t => {
+	const owner = account({ notifications: [null] });
+	const node = echo(t, owner, 'get', { what: 'notifications' });
+	const msg = { payload: 'original' };
+	await node.input(msg);
+	assert.deepEqual(node.sent, []);
+	assert.deepEqual(node.errors, ['Alexa Echo → Notifications: unexpected response layout']);
+	assert.equal(node.errorInputs[0], msg);
+});
 
 test('overlapping Echo requests keep their own action, input and HTTP status', async t => {
 	const owner = account();
@@ -140,6 +174,25 @@ test('a rejected DND change reports the error without a success message', async 
 	assert.deepEqual(node.errors, ['DND unavailable']);
 	assert.deepEqual(node.sent, []);
 	assert.equal(node.statuses.at(-1).fill, 'red');
+});
+
+test('an unsupported music command fails once and a following jump still works', async t => {
+	const owner = account({ applied: true });
+	const node = echo(t, owner, 'command', { what: { type: 'msg', value: 'action' }, value: 'track' });
+	const invalid = { action: 'stop' };
+	await node.input(invalid);
+	assert.equal(node.errors.length, 1);
+	assert.match(node.errors[0].message, /unsupported music command/i);
+	assert.equal(node.errorInputs[0], invalid);
+	assert.equal(node.statuses.at(-1).fill, 'red');
+	assert.deepEqual(owner.requests, []);
+	assert.deepEqual(node.sent, []);
+
+	await node.input({ action: 'jump' });
+	assert.equal(owner.requests.length, 1);
+	assert.equal(owner.requests[0].body.mediaId, 'track');
+	assert.deepEqual(node.sent, [{ action: 'jump', payload: { applied: true } }]);
+	assert.equal(node.errors.length, 1);
 });
 
 test('a failed volume command sends nothing and the next input can set volume to zero', async t => {
