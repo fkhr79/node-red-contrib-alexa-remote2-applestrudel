@@ -203,6 +203,8 @@ Turn **Events** and **Auto Query Activities** on. Add two **Alexa Event** nodes 
 
 Change the Echo’s volume, then ask it a question. Each received event briefly shows `event fired!`. If only volume works, events are arriving but the activity check may not have found a matching record.
 
+With **Events** enabled, Node-RED logs `Push attempt` at info level when a connection attempt starts, even before `ready` or outside a diagnostic window. Each account node uses a random prefix and numbers attempts in order: `initial` for its first attempt, `retry` for the same push client and `replacement` for a new one. Sign-in and a token refresh after HTTP 403 do not count as attempts. A scheduled retry counts only when it starts.
+
 **Still no events?** Add a separate **Alexa Init** node for the same account, select **Push Diagnostics** and connect only this diagnostic output to **Debug**. Other Init actions can return private sign-in data. The diagnostic option makes no extra requests and returns no message content, input fields or device IDs.
 
 1. To capture setup, enable **Events**, turn off **Auto Init** and click **Deploy**. Inject the string `start` as `msg.payload` into **Push Diagnostics**. Wait for `armed`, then trigger **Initialise** on a separate **Alexa Init** node for the same account. A saved sign-in may skip registration (`unseen`). `connecting` waits for the stream; `running` means the stream is being observed, not that it has returned data. Starting when `ready` observes the existing stream only.
@@ -213,6 +215,7 @@ For `no-stream` or `not-ready`, wait for the connection and try again. `events-d
 
 | Compare | What the counts mean |
 | --- | --- |
+| `connectionAttempt` | Match this ID to `Push attempt` in the log. It identifies the start only and is `null` if no start was observed. A retry or replacement ends the previous window. |
 | `registrationAttempts`, `registrationHttpStatus`, `registrationRedirects`, `registrationFinalStatus` | Number of push registration attempts observed during sign-in; for the last attempt, the first status, number of 3xx responses and final non-redirect status. Missing codes are `null`. |
 | `registrationResult` | `unseen` (e.g. reused sign-in or late start), `pending`, `error` (no final response), `rejected` or `http-ok` (direct 200 or 204). `redirected` means a follow-up GET returned 200 or 204, not the original PUT. Neither a successful request nor an open stream proves event delivery. |
 | `fromSetup`, `streamSeen`, `httpStatus`, `firstDataMs` | Was the window armed before sign-in? Was a stream observed? The HTTP response code and time of the first data block (ms from `start`) are `null` if not observed. Starting late cannot recover setup. |
@@ -222,7 +225,7 @@ For `no-stream` or `not-ready`, wait for the connection and try again. `events-d
 | `unexpectedResponses`, `pushErrors` | The first counts only explicit `unexpected-response` events, which may overlap other counts. Missing metadata can be skipped silently, even alongside a valid update. The second counts connection errors. |
 | `rawEvents`, `volumeEvents`, `activityEvents` → corresponding `rawSends`, `volumeSends`, `activitySends` | The library emits events; each matching **Alexa Event** node sends its own output. No matching node means zero sends. For raw events the option is **All Events (raw data)**. |
 
-Counts cover the entire account, not a particular device or request. `autoQueryActivities` shows whether the extra activity check is enabled. Results can arrive later than the triggering command.
+`connected` shows the state reported by the library. Counts cover the entire account during the window, not a particular attempt, device or request. A retry reuses the push client, so late signals from the previous attempt can affect both the state and the counts. `autoQueryActivities` shows whether the extra activity check is enabled. Results can arrive later than the triggering command.
 
 </details>
 

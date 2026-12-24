@@ -5,7 +5,7 @@ const EventEmitter = require('events');
 
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
-const { recordRegistration } = require('../lib/push-diagnostics');
+const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
 const pjson = require('../package.json')
 
 // we are building all sorts of json payloads to send to the webpage when
@@ -327,6 +327,7 @@ module.exports = function (RED) {
 		this.state = { code: 'UNINITIALISED', message: '' };
 		this.debugCb = tools.nodeGetDebugCb(this);
 		this.logCb = tools.nodeGetLogCb(this);
+		const logPushAttempt = createAttemptLog(this);
 		this.warnCb = tools.nodeGetWarnCb(this);
 		this.errorCb = tools.nodeGetErrorCb(this);
 
@@ -468,6 +469,9 @@ module.exports = function (RED) {
 			config.logger = line => {
 				if (typeof line !== 'string') return;
 				if (line.startsWith('Alexa-Cookie: ')) return recordRegistration(alexa, line);
+				// alexa-remote2 9.0.0 emits this exact line once at entry to connect(),
+				// also on retries. Its forced refresh after HTTP 403 has a different line.
+				if (line === 'Alexa-Remote: Update access token ...') return logPushAttempt(alexa);
 				if (line === 'Alexa-Remote: Initialize HTTP2 Push Connection' ||
 					line === 'Alexa-Remote HTTP2-PUSH: Initialization completed' ||
 					line === 'Alexa-Remote HTTP2-PUSH: Send Ping') return this.debugCb(line);

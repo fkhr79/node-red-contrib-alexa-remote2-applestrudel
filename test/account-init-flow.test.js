@@ -285,6 +285,165 @@ test('Refresh switches event delivery to the new client exactly once; Reset stop
 	assert.deepEqual(event.sent, [{ payload: { volume: 1 } }, { payload: { volume: 3 } }]);
 });
 
+function mockPushStreams(t, ping = callback => { callback(null); return true; }) {
+	const streams = [];
+	t.mock.method(require('node:http2'), 'connect', (url, connected) => {
+		const stream = Object.assign(new EventEmitter(), { destroy() {} });
+		streams.push(stream);
+		queueMicrotask(connected);
+		return Object.assign(new EventEmitter(), { request: () => stream, destroy() {}, ping });
+	});
+	return streams;
+}
+
+test('push attempts do not credit a retry for a late ping, command or error from the old stream', async t => {
+	const { owner, init, devices } = fixture(t);
+	await init('initialise').input({});
+	await devices();
+	const logs = [];
+	owner.log = line => logs.push(line);
+	let reply;
+	const streams = mockPushStreams(t, callback => { reply = callback; return true; });
+	const client = owner.alexa;
+	client.updateApiBearerToken = callback => callback(null);
+	client.initPushConnection();
+	await setImmediate();
+	const push = client.alexahttp2Push;
+	const first = streams[0];
+	first.emit('data', Buffer.from('------boundary\r\n'));
+	first.emit('close');
+	t.mock.timers.tick(1000);
+	await setImmediate();
+	assert.equal(client.alexahttp2Push, push);
+	assert.equal(push.stream, streams[1]);
+	assert.equal(push.isConnected(), false);
+	const before = logs.slice();
+	assert.match(before.at(-1), /\/2: retry$/);
+
+	// alexa-remote2 9.0.0 still forwards these signals on the shared emitter.
+	const signals = [];
+	for (const event of ['ws-connect', 'command', 'ws-error', 'ws-disconnect']) {
+		client.on(event, () => signals.push(event));
+	}
+	reply(null);
+	const resourceMetadata = JSON.stringify({ command: 'PUSH_LIST_ITEM_CHANGE', payload: '{}' });
+	first.emit('data', Buffer.from(JSON.stringify({ directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } })));
+	first.emit('error', new Error('private-error'));
+	first.emit('close');
+	assert.deepEqual(signals, ['ws-connect', 'command', 'ws-error']);
+	assert.equal(push.stream, streams[1]);
+	assert.deepEqual(logs, before);
+});
+
+test('push attempts distinguish a pre-ready retry, replacement and reset without extending diagnostics', async t => {
+	const { owner, init, devices, close } = fixture(t);
+	const logs = [];
+	owner.log = line => logs.push(line);
+	const diag = init('pushDiagnostics');
+	async function read(payload) {
+		await diag.input({ payload });
+		return diag.sent.at(-1).payload;
+	}
+	const streams = mockPushStreams(t);
+	await read('start');
+	await init('initialise').input({});
+	const client = owner.alexa;
+	client._options.logger('Alexa-Cookie: Register capabilities');
+	client._options.logger('Alexa-Cookie: Response (204)');
+	assert.equal((await read()).connectionAttempt, null);
+	client.updateApiBearerToken = callback => callback(null);
+	client.initPushConnection();
+	await setImmediate();
+	// The forced refresh on a 403 is not another connection attempt.
+	streams[0].emit('response', { ':status': 403 });
+	const rejected = await read();
+	assert.equal(rejected.status, 'disconnected');
+	assert.equal(rejected.registrationAttempts, 1);
+	assert.equal(rejected.registrationResult, 'http-ok');
+	assert.equal(rejected.httpStatus, 403);
+	assert.match(rejected.connectionAttempt, /^[a-f0-9-]+\/1$/);
+	const run = rejected.connectionAttempt.split('/')[0];
+	t.mock.timers.tick(1000);
+	await setImmediate();
+	streams[1].emit('data', Buffer.from('------boundary\r\n'));
+	assert.equal(owner.state.code, 'INIT_PROXY');
+	assert.equal(logs.at(-1), `Push attempt ${run}/2: retry`);
+	await devices();
+	assert.deepEqual(await read(), rejected);
+	assert.equal((await read('start')).connectionAttempt, `${run}/2`);
+	t.mock.timers.tick(10 * 60 * 1000 - 1);
+	assert.equal((await read()).status, 'running');
+	t.mock.timers.tick(1);
+	const expired = await read();
+	assert.equal(expired.status, 'expired');
+	const command = () => client.alexahttp2Push.emit('command', 'PUSH_LIST_ITEM_CHANGE', { itemId: 'private-item' });
+	command();
+	command();
+	streams[1].emit('close');
+	t.mock.timers.tick(10000);
+	await setImmediate();
+	assert.equal(logs.at(-1), `Push attempt ${run}/3: retry`);
+	assert.deepEqual(await read(), expired);
+
+	assert.equal((await read('start')).connectionAttempt, `${run}/3`);
+	client.initPushConnection(); // supersedes the active attempt without a disconnect event
+	await setImmediate();
+	streams[2].emit('close');
+	command();
+	const replaced = await read();
+	assert.equal(replaced.status, 'disconnected');
+	assert.equal(replaced.connectionAttempt, `${run}/3`);
+	assert.equal(replaced.rawEvents, 0);
+	assert.equal((await read('start')).connectionAttempt, `${run}/4`);
+	close();
+	assert.deepEqual(logs.filter(line => line.startsWith('Push attempt ')), [
+		`Push attempt ${run}/1: initial`, `Push attempt ${run}/2: retry`,
+		`Push attempt ${run}/3: retry`, `Push attempt ${run}/4: replacement`,
+	]);
+});
+
+test('push attempts cover failure before a stream exists even with diagnostics off', async t => {
+	const { owner, init, devices } = fixture(t);
+	const logs = [];
+	owner.log = line => logs.push(line);
+	const failures = [];
+	t.mock.method(require('node:http2'), 'connect', () => { throw new Error('private-error'); });
+	for (const option of ['initialise', 'refresh']) {
+		await init(option).input({});
+		await devices();
+		owner.alexa.on('ws-error', error => failures.push(error.message));
+		owner.alexa.updateApiBearerToken = callback => callback(null);
+		owner.alexa.initPushConnection();
+	}
+	assert.deepEqual(failures, ['private-error', 'private-error']);
+	const attempts = logs.filter(line => line.startsWith('Push attempt '));
+	assert.match(attempts[0], /^Push attempt [a-f0-9-]+\/1: initial$/);
+	const run = attempts[0].split('/')[0];
+	assert.deepEqual(attempts, [`${run}/1: initial`, `${run}/2: replacement`]);
+	assert.doesNotMatch(logs.join('\n'), /private-error|example\.invalid/);
+});
+
+test('push attempts count each failed start, not a pending retry cancelled by reset', async t => {
+	const { owner, init, devices, close } = fixture(t);
+	await init('initialise').input({});
+	await devices();
+	const logs = [];
+	owner.log = line => logs.push(line);
+	const client = owner.alexa;
+	const retries = [];
+	client.on('ws-disconnect', retry => retries.push(retry));
+	client.updateApiBearerToken = callback => callback(new Error('private-error'));
+	client.initPushConnection();
+	assert.match(logs[0], /^Push attempt [a-f0-9-]+\/1: initial$/);
+	const run = logs[0].split('/')[0];
+	assert.deepEqual(logs, [`${run}/1: initial`]);
+	t.mock.timers.tick(1000);
+	close();
+	t.mock.timers.tick(10000);
+	assert.deepEqual(retries, [true, true]);
+	assert.deepEqual(logs, [`${run}/1: initial`, `${run}/2: retry`]);
+});
+
 test('DND events reach each active flow once across Update, push reinitialisation, Refresh and close', async t => {
 	const { owner, starts, init, devices } = fixture(t);
 	const start = init('initialise'), update = init('update'), refresh = init('refresh');

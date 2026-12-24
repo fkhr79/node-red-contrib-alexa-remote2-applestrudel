@@ -26,6 +26,8 @@ Only **Push Diagnostics** is intended for a Debug node. Use a dedicated node for
 
 Diagnostics returns a new `msg.payload` with a status and, when measured, elapsed time, connection and activity settings, and counts. It contains no input fields, message content or device IDs.
 
+- `connectionAttempt` matches the `Push attempt` ID in the Node-RED runtime log, or is `null` if not observed. With **Events** on, the log records starts only (`initial`, `retry` and `replacement`), even outside the window.
+- `connected` shows the state reported by the library. Counts cover the window, not a single attempt. A retry reuses the push client, so late signals from the previous attempt can affect both the state and the counts.
 - `registrationAttempts` counts observed push registration attempts during sign-in. For the last attempt, `registrationHttpStatus` is the first response, `registrationRedirects` counts 3xx responses and `registrationFinalStatus` is the final non-redirect response. Missing codes are `null`.
 - `registrationResult` is `unseen` (including a reused sign-in or late start), `pending`, `error` (no final response), `rejected` or `http-ok` (direct HTTP 200 or 204). `redirected` means only a follow-up GET returned 200 or 204. Neither an open stream nor a successful request proves event delivery.
 - `fromSetup` indicates a start before sign-in. `streamSeen` indicates a stream was observed. `httpStatus` and `firstDataMs` (ms from `start` to the first block) are `null` if not observed.
