@@ -62,6 +62,30 @@ for (const reply of [{ statusCode: 503 }, { statusCode: 429, text: '{"message":"
 	});
 }
 
+for (const [type, text, display] of [
+	['announcement', 'Temperature < 18 °C or > 23 °C', 'Temperature < 18 °C or > 23 °C'],
+	['announcement', 'Level<18, A<B', 'Level<18, A<B'],
+	['announcement', 'A<B, C>D', 'A<B, C>D'],
+	['announcement', 'A<B und <b>weiter</b>', 'A<B und weiter'],
+	['announcement', 'Door <b>open</b>', 'Door open'],
+	['announcement', 'Room <la<break/>bel>', 'Room < label>'],
+	['ssml', '<speak>Door <emphasis>open</emphasis><break time="1s"/></speak>', 'Door open'],
+	['ssml', '<speak><sub alias="A > B">result</sub></speak>', 'result'],
+	['ssml', '<speak>Door <break time="1s"', 'Door '],
+	['ssml', '<speak>Door <broken<break/>tail></speak>', 'Door '],
+]) {
+	test(`${type} builds display text separately from speech: ${text}`, async t => {
+		const owner = account();
+		const node = routine(t, owner, { type: 'speak', payload: { type, device: 'A', text } });
+		mockHttp(t, owner, { statusCode: 204 });
+		await node.input({});
+		assert.deepEqual(node.errors, []);
+		const [content] = JSON.parse(owner.requests[0].body.sequenceJson).startNode.operationPayload.content;
+		assert.equal(content.display.body, display);
+		assert.deepEqual(content.speak, { type: type === 'ssml' ? 'ssml' : 'text', value: text });
+	});
+}
+
 const wait = { type: 'wait', payload: { time: 1 } };
 const speech = { type: 'speakAtVolume', payload: { type: 'regular', device: 'A', volume: 20, text: 'Door open' } };
 const music = { type: 'music', payload: { device: 'A', provider: 'RADIO', search: 'Morning' } };
