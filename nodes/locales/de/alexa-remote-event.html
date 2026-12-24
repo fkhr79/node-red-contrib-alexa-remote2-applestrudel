@@ -1,0 +1,25 @@
+<script type="text/markdown" data-help-name="alexa-remote-event">
+Sendet beim Eintreffen des gewählten Alexa-Ereignisses eine Nachricht.
+
+### Einrichtung
+
+Im **Alexa Account** die Option **Events** einschalten. Der Empfang beginnt bei `ready`. Ein Eingang oder ein separater WebSocket-Node ist nicht nötig. **Device Activity** benötigt zusätzlich **Auto Query Activities**. Dabei werden passende Einträge im Sprachverlauf gesucht, die private Inhalte enthalten können. Für andere Ereignisse ausgeschaltet lassen.
+
+### Ausgaben
+
+`msg.payload` enthält den ersten vom Ereignis gelieferten Wert. Bei Geräteereignissen kann, sofern vorhanden, nach `msg.payload.deviceSerialNumber` gefiltert werden.
+
+- **Volume Change** meldet `volume` und `isMuted`. **Do Not Disturb** liefert `enabled` (`true` für ein, `false` für aus) sowie, falls vorhanden, `deviceSerialNumber` und `deviceType`. Den Wahrheitswert ausdrücklich prüfen, damit das Ausschalten nicht verloren geht.
+- **Notification Change** meldet `eventType` und `notificationId`. **Todo List Change** liefert `listId` und `listItemId`. Es handelt sich um Hinweise auf Änderungen, nicht um vollständige Datensätze.
+- **Connect** hat keinen Payload-Wert. **Disconnect** meldet, ob ein neuer Versuch folgt. **Error** meldet einen Fehler der Push-Verbindung. **Device Connection Change** betrifft dagegen ein einzelnes Gerät.
+- **All Events (raw data)** liefert Push-Befehle in `msg.payload.command` und deren Daten in `msg.payload.payload`, nicht sämtliche Verbindungsereignisse. **Unknown Command** liefert nur den Befehlsnamen, aus Kompatibilitätsgründen auch `PUSH_DND_STATE_CHANGE`.
+
+### Details
+
+Pro Ereignis einen Node verwenden. Beispiel: **Do Not Disturb** wählen und in einem Switch `msg.payload.enabled` mit getrennten Regeln auf die Wahrheitswerte `true` und `false` prüfen. Ein weiterer Node für Rohdaten oder unbekannte Befehle kann dieselbe Änderung empfangen. Der kurze Status `event fired!` zeigt den Empfang an, keinen gespeicherten Gerätezustand.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

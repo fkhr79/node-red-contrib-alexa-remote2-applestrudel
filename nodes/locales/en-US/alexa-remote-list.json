@@ -1,0 +1,12 @@
+{
+	"tips": {
+		"getLists": "Returns the available lists. Use listId from the result to select a list in another action.",
+		"getListItems": "Select a list or supply its listId. Each returned item has its own id and version for editing or removal.",
+		"addItem": "Adds Text as a new entry to the selected list each time a message arrives.",
+		"editItem": "Use id and the current numeric version from Get List Items. Text replaces the item name. Set Completed to unchanged to keep its status.",
+		"removeItem": "Deletes the entry, not the list. Use id and the current numeric version from Get List Items. To mark it as done instead, choose Edit Item.",
+		"loading": "Loading lists…",
+		"unavailable": "Select a connected account to choose a list by name.",
+		"failure": "Could not load lists."
+	}
+}

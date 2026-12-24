@@ -7,76 +7,68 @@
 		<label for="node-input-account"><i class="fa fa-amazon" style="width: 14px; text-align: center"></i> Account</label>
 		<input id="node-input-account">
 	</div>
-	<div id="node-input-inputs" />
+	<div id="node-input-inputs"></div>
 	<div class="form-row" style="margin-bottom: 0px">
 		<label for="node-input-outputs"><i class="fa fa-random"></i> Outputs</label>
 		<input id="node-input-outputs" style="width: 60px;" value="1">
 	</div>
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-smarthome">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-smarthome">
+Reads device states and controls smart home devices and groups through Alexa.
 
-	<p>Interface to Smarthome features.</p>
-	<hr>
-	<h3><strong>Info</strong></h3>
-	<ul>
-		<li>
-			<p><strong>Action</strong> and <strong>Query</strong> let you send multiple commands/requests at once. You can
-				increase the <em>Outputs</em> to split the message by the Items in the list. For example if you have 3 items
-				in the list and 3 outputs then each output corresponds to one item. If you have less outputs than items then
-				the last output will have an array of messages. You can have the same Appliance multiple times in the list.
-				Each item in the list creates its own message on success and its own error on failure.</p>
-		</li>
-		<li>
-			<p><strong>Color</strong> can be a color name (case and non-alpha insensitive) or a hex value like
-				<code>#FF0000</code> or <code>FF0000</code></p>
-		</li>
-		<li>
-			<p><strong>Color Temperature</strong> can be a color temperature name (case and non-alpha insensitive), a Kelvin
-				value or a hex value like <code>#FF0000</code> or <code>FF0000</code></p>
-		</li>
-	</ul>
-	<hr>
-	<h3><strong>Input</strong></h3>
-	<ul>
-		<li>
-			<p><strong>Query</strong> will use <code>msg.payload</code> as input if the list is empty. The payload must be
-				an array of objects with the properties:</p>
-			<ul>
-				<li><strong>entity</strong>: name or id of a smarthome appliance or group</li>
-				<li><strong>property</strong>: undefined for all properties or something like <code>color</code>,
-					<code>brightness</code>, <code>powerState</code>, ...</li>
-				<li><strong>format</strong> <em>(only for <code>color</code> property)</em>: <code>hex</code>,
-					<code>rgb</code>, <code>hsv</code> or anything else for the native format</li>
-			</ul>
-		</li>
-		<li>
-			<p><strong>Action</strong> will use <code>msg.payload</code> as input if the list is empty. The payload must be
-				an array of objects with the properties:</p>
-			<ul>
-				<li><strong>entity</strong>: name or id of a smarthome appliance or group</li>
-				<li><strong>action</strong>: something like <code>turnOn</code>, <code>turnOff</code>,
-					<code>setColor</code>, <code>setColorTemperature</code>, <code>setBrightness</code>,
-					<code>lockAction</code>, <code>setPercentage</code>, <code>setTargetTemperature</code>, ...</li>
-				<li><strong>value</strong>: the value for <code>setColor</code> and other supported actions</li>
-				<li><strong>scale</strong> <em>(only for <code>setTargetTemperature</code> action)</em>: either
-					<code>celsius</code> or <code>fahrenheit</code></li>
-			</ul>
-		</li>
-	</ul>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Inputs
+
+Choose an **Account** and wait for `ready`. Each message triggers the operation under **Select**.
+
+For **Query** and **Action**, set **Appliance / Group** and **Property** or **Action** per row. Remove all rows to supply `msg.payload` as an array of objects, even for one item. Use a name (case-insensitive), `entityId` or, for devices, `applianceId` as `entity`. Prefer IDs if names repeat.
+
+**Query** — read one value:
+
+```json
+[{"entity":"Desk lamp","property":"brightness"}]
+```
+
+Omit `property` or use `all` for **All Properties**. Other examples are `powerState` and `color`. Only `color` uses `format`: `hex` (e.g. `#ff0000`), `rgb` or `hsv` (arrays). Use `native` or omit `format` in the message to keep the original value.
+
+**Action** — set `action` to a supported command and supply `value` if needed:
+
+```json
+[
+  {"entity":"Desk lamp","action":"setBrightness","value":35},
+  {"entity":"Heater","action":"setTargetTemperature","value":21,"scale":"celsius"}
+]
+```
+
+- **Get** → **What**: **Devices**, **Groups**, **Entities** (routine targets) or **Definitions** (actions and parameters). **Simplified (cached)** returns the stored `Map` keyed by `entityId`.
+- **Discover** starts a device search without a target.
+- **Forget** removes entries from Alexa, not just the cache. For **Device** or **Group**, set **Name or Id**. **All Devices** targets every smart home device on the account without further confirmation.
+
+### Outputs
+
+- **Query**: `msg.topic` is the device name, `msg.id` its `applianceId` and `msg.payload` the value or an object of all reported properties. A missing property gives `undefined`.
+- **Group query**: one result with `msg.type` set to `GROUP`, the group name in `msg.topic` and an array of member results in `msg.payload`. Subgroups and devices without a reply are skipped silently.
+- **Action**: individual replies add fields such as `msg.entityId` and `msg.code` to the input message. Look there for confirmation, not in `msg.payload`.
+- **Get**, **Discover** and **Forget** send the result in `msg.payload` on one output. **Forget** returns `{"success":true}` for HTTP 204. A `no body` error goes to **Catch** instead of the normal output.
+
+**Outputs** routes **Query** and **Action** results in list order. One item on one output gives a single message without an extra array. With one output per item, results stay separate. Extra outputs stay silent.
+
+If items outnumber outputs, the last output groups the remaining results. With three items and two outputs, output 1 gets the first result. Output 2 gets one message with results 2 and 3 as an array in `msg.payload`. With one output, all three share that array. The first reading is then `msg.payload[0].payload`.
+
+**Errors:** an unknown target or invalid list stops the whole request. A missing individual reply raises a node error. Its output stays silent without shifting later results. Shared arrays omit missing replies and can be `[]`. The status counts results, e.g. `1/2 successful`.
+
+### Details
+
+- `turnOn` and `turnOff` need no `value`. Use numbers for `setBrightness`, `setPercentage` and `setTargetTemperature`. Only the last uses `scale`: `celsius` (default) or `fahrenheit`. For `lockAction` or `setLockState`, use a supported **Lock State**, e.g. `locked`.
+- `setColor` accepts a name or six hex digits (`#FF0000` or `FF0000`). `setColorTemperature` accepts a temperature name, kelvin or a hex color. Prefix hex with `#` to distinguish it from kelvin. Names ignore case and punctuation. Hex and kelvin map to the closest available name.
+- Within one list, repeated queries for a target share one read. Actions for the same ID share its last control reply.
+- Avoid polling. Wait **more than five minutes** before repeating a request on the same account, even after a failed call. **Query** compares targets in order, not properties. **Action** also compares commands and settings. This limit excludes **Get**.
+- **Query** lists readable targets, **Action** controllable ones. If devices are missing, run **Alexa Init → Update Cached State** on the same account and reopen the node.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <style>
@@ -180,6 +172,7 @@
 			return this.name ? 'node_label_italic' : '';
 		},
 		oneditprepare: function () {
+			const editorTip = RED.nodes.getType('alexa-remote-account').editorTip.bind(null, this);
 			console.log('loaded', this.config);
 
 			class EventEmitter {
@@ -876,6 +869,7 @@
 
 						const what = arSelect(data, ['devices', 'groups', 'entities', 'definitions', ['simplified', 'Simplified (cached)']]);
 						arFormRow(what, 'What', 'fa fa-question-circle').appendTo(this);
+						editorTip(what, value => 'get_' + value).appendTo(this);
 
 						return () => what.arSelect('value');
 					},
@@ -1072,6 +1066,7 @@
 
 						const what = arSelect(data.what, ['device', 'group', 'allDevices']);
 						arFormRow(what, 'What', 'fa fa-question-circle').appendTo(this);
+						editorTip(what, value => 'forget_' + value).appendTo(this);
 
 						const group = arInputGroups(data.what, data.entity, { 
 							device: function(data) {
@@ -1117,11 +1112,11 @@
 						});
 					},
 				});
-			const disclaimerHeader = $('<h3>Please avoid polling!</h3>').insertBefore(inputs);
-			const disclaimerText = $('<p>If your use-case requires it, you must keep the interval above 5 minutes, otherwise an error will be thrown.</p>').css({ margin: '0px 0px 24px 0px' }).insertBefore(inputs);
-
 			const select = arSelect(data.option, ['get', 'query', 'action', 'discover', 'forget']);
 			arFormRow(select, 'Select', 'fa fa-sort').insertBefore(inputs);
+			editorTip(select).insertBefore(inputs);
+			const limit = $('<p>').text(this._('tips.limit')).insertBefore(inputs);
+			const accountHint = this._('tips.unavailable');
 			const divider = $('<hr>').css({ margin: '12px 0px' }).insertBefore(inputs);
 			const info = arTips().insertBefore(inputs);
 
@@ -1135,7 +1130,7 @@
 				}
 
 				if (!loader.success) {
-					return info.arTips('show', '<b>Note:</b> Select an initialised account first to be able to select from a list of devices!');
+					return info.text(accountHint).show();
 				}
 
 				let message = '';
@@ -1168,6 +1163,7 @@
 
 			const outputs = $('#node-input-outputs');
 			const outputsRow = outputs.parent();
+			editorTip(outputs, 'outputs').appendTo(outputsRow);
 			outputs.spinner({
 				min: 1,
 				change: () => {
@@ -1181,10 +1177,12 @@
 				switch (inputs.arInputGroups('group')) {
 					case 'query':
 					case 'action':
+						limit.show();
 						outputsRow.show();
 						break;
 					default:
 						outputs.spinner('value', 1);
+						limit.hide();
 						outputsRow.hide();
 						break;
 				}

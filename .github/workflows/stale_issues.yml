@@ -10,13 +10,14 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/stale@v5
+      - uses: actions/stale@v11
         with:
-          days-before-issue-stale: 30
-          days-before-issue-close: 10
+          days-before-issue-stale: 7
+          days-before-issue-close: 3
+          exempt-all-issue-milestones: true
           stale-issue-label: "stale"
-          stale-issue-message: "This issue is stale because it has been open for 30 days with no activity."
-          close-issue-message: "This issue was closed because it has been inactive for 14 days since being marked as stale."
+          stale-issue-message: "This issue has been inactive for 7 days. Please comment if it still needs attention. It will close automatically after 3 more days without activity."
+          close-issue-message: "This issue was closed automatically because there was no activity for 3 days after the reminder."
           days-before-pr-stale: -1
           days-before-pr-close: -1
           repo-token: ${{ secrets.GITHUB_TOKEN }}

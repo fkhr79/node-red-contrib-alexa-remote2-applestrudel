@@ -1,0 +1,12 @@
+{
+	"tips": {
+		"initialise": "Verbindet das Konto beim manuellen Start oder nach einem Fehler. Proxy verwendet vorhandene Anmeldedaten aus msg.payload oder der gespeicherten Datei.",
+		"fresh": "Im Proxy-Modus neu anmelden, ohne msg.payload oder die gespeicherte Datei zu lesen. Bei Erfolg kann die Datei überschrieben werden. Zum Behalten vorher File Path ändern.",
+		"refresh": "Nur bei ready: Versucht, die Verbindung mit der aktuellen Sitzung neu aufzubauen. Nach einem Verbindungsfehler stattdessen Initialise wählen.",
+		"update": "Nur bei ready: Lädt Geräte, Routinen und weitere Kontodaten neu, ohne sich erneut anzumelden.",
+		"reset": "Trennt alle Nodes dieses Kontos und stoppt die automatische Erneuerung. Die Proxy-Datei bleibt erhalten. Zum Verbinden wieder Initialise wählen.",
+		"interval": "Gibt in msg.payload den nächsten berechneten Termin aus, ohne die Sitzung zu erneuern. Nur bei aktivem Refresh-Timer aussagekräftig.",
+		"pushDiagnostics": "Events aktivieren. In msg.payload den Text „start“ zum Messen oder „stop“ zum Beenden senden. Ein Zeitstempel liefert den Stand. Die Diagnose meldet das Konto nicht an und verbindet es nicht neu.",
+		"privateOutput": "Die Ausgabe kann Anmeldedaten enthalten. Nicht an Debug senden oder protokollieren."
+	}
+}

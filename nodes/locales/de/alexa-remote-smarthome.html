@@ -1,0 +1,56 @@
+<script type="text/markdown" data-help-name="alexa-remote-smarthome">
+Fragt Gerätezustände ab und steuert Smart-Home-Geräte und Gruppen über Alexa.
+
+### Eingaben
+
+Unter **Account** ein Konto wählen und auf `ready` warten. Jede Nachricht löst den unter **Select** gewählten Vorgang aus.
+
+Für **Query** und **Action** pro Zeile **Appliance / Group** und **Property** bzw. **Action** wählen. Für die Übergabe in `msg.payload` alle Zeilen entfernen und auch bei nur einem Eintrag ein Array aus Objekten senden. `entity` ist der Name (Groß- und Kleinschreibung egal), die `entityId` oder bei Geräten auch die `applianceId`. Bei gleichen Namen die ID verwenden.
+
+**Query** – einen Wert abfragen:
+
+```json
+[{"entity":"Schreibtischlampe","property":"brightness"}]
+```
+
+Für **All Properties** das Feld `property` weglassen oder auf `all` setzen. Weitere Beispiele sind `powerState` und `color`. Nur für `color` gilt `format`: `hex` (z. B. `#ff0000`), `rgb` oder `hsv` (Arrays). Mit `native` oder ohne `format` in der Nachricht bleibt der Originalwert erhalten.
+
+**Action** – unter `action` einen unterstützten Befehl und bei Bedarf unter `value` den Wert angeben:
+
+```json
+[
+  {"entity":"Schreibtischlampe","action":"setBrightness","value":35},
+  {"entity":"Heizung","action":"setTargetTemperature","value":21,"scale":"celsius"}
+]
+```
+
+- **Get** → **What**: **Devices**, **Groups**, **Entities** (Ziele für Routinen) oder **Definitions** (Aktionen und Parameter). **Simplified (cached)** liefert die gespeicherte `Map` mit der `entityId` als Schlüssel.
+- **Discover** startet die Gerätesuche ohne Angabe eines Ziels.
+- **Forget** entfernt Einträge aus Alexa, nicht nur aus dem Cache. Für **Device** oder **Group** das Ziel unter **Name or Id** angeben. **All Devices** betrifft ohne weitere Rückfrage alle Smart-Home-Geräte des Kontos.
+
+### Ausgaben
+
+- **Query**: `msg.topic` enthält den Gerätenamen, `msg.id` die `applianceId` und `msg.payload` den Wert oder ein Objekt mit allen gemeldeten Eigenschaften. Fehlt die Eigenschaft, ist der Wert `undefined`.
+- **Gruppenabfrage**: ein Ergebnis mit `GROUP` in `msg.type`, dem Gruppennamen in `msg.topic` und einem Array der Geräteergebnisse in `msg.payload`. Untergruppen und Geräte ohne Antwort entfallen ohne Fehlermeldung.
+- **Action**: Einzelantworten ergänzen die Eingangsnachricht um Felder wie `msg.entityId` und `msg.code`. Dort steht die Bestätigung, nicht in `msg.payload`.
+- **Get**, **Discover** und **Forget** liefern das Ergebnis in `msg.payload` an einem Ausgang. **Forget** liefert bei HTTP 204 den Wert `{"success":true}`. Der Fehler `no body` geht an **Catch** statt an den normalen Ausgang.
+
+**Outputs** verteilt die Ergebnisse von **Query** und **Action** in Listenreihenfolge. Ein Eintrag an einem Ausgang ergibt eine Nachricht ohne zusätzliches Array. Ein Ausgang pro Eintrag hält die Ergebnisse getrennt. Überzählige Ausgänge senden nichts.
+
+Bei weniger Ausgängen als Einträgen bündelt der letzte Ausgang die restlichen Ergebnisse. Bei drei Einträgen und zwei Ausgängen erhält Ausgang 1 das erste Ergebnis. Ausgang 2 erhält eine Nachricht mit den Ergebnissen 2 und 3 als Array in `msg.payload`. Bei nur einem Ausgang enthält das Array alle drei Ergebnisse. Der erste abgefragte Wert steht dann in `msg.payload[0].payload`.
+
+**Fehler:** Ein unbekanntes Ziel oder eine ungültige Liste stoppt die gesamte Anfrage. Fehlt eine Einzelantwort, meldet der Node einen Fehler. Der zugehörige Ausgang sendet nichts, spätere Ergebnisse rücken nicht auf. Gemeinsame Arrays überspringen fehlende Antworten und können leer sein (`[]`). Der Status zeigt z. B. `1/2 successful`.
+
+### Details
+
+- `turnOn` und `turnOff` benötigen kein `value`. Für `setBrightness`, `setPercentage` und `setTargetTemperature` eine Zahl angeben. Nur für die Zieltemperatur gilt `scale`: `celsius` (Standard) oder `fahrenheit`. Für `lockAction` oder `setLockState` einen unterstützten Wert unter **Lock State** wählen, z. B. `locked`.
+- `setColor` akzeptiert einen Namen oder sechs Hexadezimalstellen (`#FF0000` oder `FF0000`), `setColorTemperature` den Namen einer Farbtemperatur, einen Kelvinwert oder eine Hex-Farbe. Ein vorangestelltes `#` unterscheidet Hex-Farben von Kelvinwerten. Bei Namen spielen Groß- und Kleinschreibung sowie Satzzeichen keine Rolle. Für Hex- und Kelvinwerte wählt der Node den nächstliegenden verfügbaren Namen.
+- Pro Liste wird jedes Ziel nur einmal abgefragt. Für mehrere Befehle an dieselbe ID gilt jeweils die letzte Antwort zu dieser ID.
+- Regelmäßige Abfragen vermeiden. Vor einer Wiederholung im selben Konto **mehr als fünf Minuten** warten, auch nach einem fehlgeschlagenen Aufruf. Bei **Query** zählen die Ziele in ihrer Reihenfolge, nicht die Eigenschaften. Bei **Action** zählen auch Befehl und Einstellungen. Für **Get** gilt diese Sperre nicht.
+- **Query** zeigt abfragbare Ziele, **Action** steuerbare. Fehlen Geräte, für dasselbe Konto **Alexa Init → Update Cached State** ausführen und den Node erneut öffnen.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

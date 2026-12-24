@@ -21,55 +21,52 @@
 	</div>
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-init">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-init">
+Connects, updates or disconnects the Alexa account shared by the selected nodes.
 
-	<p>Use <strong>Alexa Init</strong> to control the selected account. Turn off <strong>Auto Init</strong> only if you want to start the account manually.</p>
-	<ul>
-		<li><strong>Initialise</strong> connects the account using saved sign-in data if available.</li>
-		<li><strong>Fresh Authentication</strong> skips reading the saved Proxy file. A successful sign-in can still overwrite that file. Choose a new <strong>File Path</strong> first to keep the old one.</li>
-		<li><strong>Refresh Cookie</strong> tries to reconnect an account that is already <code>ready</code>. If the connection has failed, use <strong>Initialise</strong> instead.</li>
-		<li><strong>Update Cached State</strong> reloads account data, such as the device list, while the account is <code>ready</code>.</li>
-		<li><strong>Push Diagnostics</strong> observes push setup or an existing stream. It is off by default and makes no requests.</li>
-	</ul>
-	<hr>
-	<h3><strong>Inputs</strong></h3>
-	<p>With <strong>Proxy</strong> and <strong>Initialise</strong>, you can supply a previous sign-in result in <code>msg.payload</code> instead of using a file.</p>
-	<p>For <strong>Push Diagnostics</strong>, enable <strong>Events</strong> and send <code>start</code> in <code>msg.payload</code>. Before manual sign-in, <code>armed</code> waits for you to initialise the account separately. <code>connecting</code> waits for the stream. <code>running</code> means the stream is being observed. Starting when <code>ready</code> joins the existing stream without recovering earlier data.</p>
-	<p>Send a timestamp to read a baseline, change the volume and read again after 30 seconds. Wait over three minutes after the first ping to check the next one. Send <code>stop</code> for final counts. Another <code>start</code> replaces the window. Any other input reads the current or last result.</p>
-	<p>One node can measure per account. The ten-minute limit includes waiting for sign-in. A push error before the stream opens ends the window with <code>setup-error</code>. A reset during sign-in, even while reading saved sign-in data, ends it with <code>reset</code>. Disconnects, account refreshes and account errors also end the window. An <code>account-error</code> does not necessarily mean a disconnect.</p>
-	<hr>
-	<h3><strong>Outputs</strong></h3>
-	<p>Only <strong>Push Diagnostics</strong> is intended for a Debug node. Use a dedicated node for this option. Other actions can return private sign-in data; never send those outputs to a Debug node or a log.</p>
-	<p>Diagnostics returns a new <code>msg.payload</code> with a status and, when measured, elapsed time, connection and activity settings, and counts. It contains no input fields, message content or device IDs.</p>
-	<ul>
-		<li><code>connectionAttempt</code> matches the <code>Push attempt</code> ID in the Node-RED runtime log, or is <code>null</code> if not observed. With <strong>Events</strong> on, the log records starts only (<code>initial</code>, <code>retry</code> and <code>replacement</code>), even outside the window.</li>
-		<li><code>connected</code> shows the state reported by the library. Counts cover the window, not a single attempt. A retry reuses the push client, so late signals from the previous attempt can affect both the state and the counts.</li>
-		<li><code>registrationAttempts</code> counts observed push registration attempts during sign-in. For the last attempt, <code>registrationHttpStatus</code> is the first response, <code>registrationRedirects</code> counts 3xx responses and <code>registrationFinalStatus</code> is the final non-redirect response. Missing codes are <code>null</code>.</li>
-		<li><code>registrationResult</code> is <code>unseen</code> (including a reused sign-in or late start), <code>pending</code>, <code>error</code> (no final response), <code>rejected</code> or <code>http-ok</code> (direct HTTP 200 or 204). <code>redirected</code> means only a follow-up GET returned 200 or 204. Neither an open stream nor a successful request proves event delivery.</li>
-		<li><code>fromSetup</code> indicates a start before sign-in. <code>streamSeen</code> indicates a stream was observed. <code>httpStatus</code> and <code>firstDataMs</code> (ms from <code>start</code> to the first block) are <code>null</code> if not observed.</li>
-		<li><code>initialPing</code> is <code>unseen</code>, <code>pending</code>, <code>ack</code> or <code>error</code>. The totals <code>pingCalls</code>, <code>pingsSent</code>, <code>pingAcks</code> and <code>pingErrors</code> include the initial ping if observed. Compare attempts, accepted sends, successful replies and reported failures. Neither a reply nor <code>connected</code> proves event delivery.</li>
-		<li><code>dataChunks</code> counts stream data, including framing, not HTTP/2 pings. <code>parserCalls</code> includes valid outer JSON objects (<code>messages</code>) and malformed or truncated input (<code>invalidMessages</code>).</li>
-		<li><code>withoutCommand</code> counts valid objects that yielded no command. <code>commands</code> counts decoded commands. <code>unexpectedResponses</code> counts only explicit warning events; missing metadata may be skipped silently.</li>
-		<li>Compare <code>rawEvents</code>, <code>volumeEvents</code> and <code>activityEvents</code> with the matching <code>rawSends</code>, <code>volumeSends</code> and <code>activitySends</code>. Each matching Alexa Event node counts its own sends.</li>
-	</ul>
-	<hr>
-	<h3><strong>Info</strong></h3>
-	<p>This example stores the <strong>Initialise</strong> result in flow context for later use. Other nodes in the same flow can read it. Use it only in a trusted flow and check the Inject schedule before deploying.</p>
-	<pre><code><div>[{&quot;id&quot;:&quot;bf44407a.c20d4&quot;,&quot;type&quot;:&quot;alexa-remote-init&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;account&quot;:&quot;&quot;,&quot;option&quot;:&quot;initialise&quot;,&quot;x&quot;:260,&quot;y&quot;:2800,&quot;wires&quot;:[[&quot;123e6678.5acbaa&quot;]]},{&quot;id&quot;:&quot;c7f04444.fed188&quot;,&quot;type&quot;:&quot;inject&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;topic&quot;:&quot;&quot;,&quot;payload&quot;:&quot;alexa&quot;,&quot;payloadType&quot;:&quot;flow&quot;,&quot;repeat&quot;:&quot;&quot;,&quot;crontab&quot;:&quot;00 12 * * 3,4,0&quot;,&quot;once&quot;:false,&quot;onceDelay&quot;:0.1,&quot;x&quot;:110,&quot;y&quot;:2800,&quot;wires&quot;:[[&quot;bf44407a.c20d4&quot;]]},{&quot;id&quot;:&quot;123e6678.5acbaa&quot;,&quot;type&quot;:&quot;change&quot;,&quot;z&quot;:&quot;c0bfc064.e8d26&quot;,&quot;name&quot;:&quot;&quot;,&quot;rules&quot;:[{&quot;t&quot;:&quot;set&quot;,&quot;p&quot;:&quot;alexa&quot;,&quot;pt&quot;:&quot;flow&quot;,&quot;to&quot;:&quot;payload&quot;,&quot;tot&quot;:&quot;msg&quot;}],&quot;action&quot;:&quot;&quot;,&quot;property&quot;:&quot;&quot;,&quot;from&quot;:&quot;&quot;,&quot;to&quot;:&quot;&quot;,&quot;reg&quot;:false,&quot;x&quot;:420,&quot;y&quot;:2800,&quot;wires&quot;:[[]]}]
-	</div></code></pre>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Inputs
+
+Each message triggers the selected **Option**. A simple Inject is enough for most actions.
+
+- **Initialise** with **Proxy**: a previous sign-in result containing `loginCookie` in `msg.payload` takes precedence over **File Path**.
+- **Push Diagnostics**: send the string `start` in `msg.payload` to begin or `stop` to finish. Any other value, such as a timestamp, reads the current or last result.
+
+### Outputs
+
+- **Initialise**, **Fresh Authentication** and **Refresh Cookie** can return private sign-in data in `msg.payload`. Leave the output disconnected unless needed. Never send it to Debug or a log.
+- **Update Cached State** and **Reset** send a message with `msg.payload` set to `undefined`, not the original payload or a list of devices.
+- **Interval Info** returns `msg.payload.message` plus `start` and `end` (Unix time in milliseconds) and `interval` (duration in milliseconds). These are calculated values, not proof of an active timer.
+- **Push Diagnostics** returns a new `msg.payload` with the status and available measurements, without input fields, message content or device IDs. Use a separate Alexa Init node for this option and connect only its output to Debug.
+
+### Details
+
+- **Initialise** starts or reconnects the account. To start manually, set **Auto Init** to **Off** in Alexa Account, connect Inject to Alexa Init and trigger it once. Follow the sign-in link if prompted and wait for `ready`.
+- **Fresh Authentication** skips both the incoming result and the saved Proxy file. A successful sign-in can still replace the file. Set a different **File Path** first to keep the original. Other methods still use the configured credentials.
+- **Refresh Cookie** requires `ready`. It reconnects, preferring current Proxy data over the file. Success restarts the refresh interval. After failure use **Initialise**, not another refresh.
+- **Update Cached State** requires `ready`. It reloads data such as devices, notifications and routines without a new sign-in. On success the original refresh schedule resumes. To read devices, use Alexa Echo → Get → Device.
+- **Reset** stops the session, event subscriptions and automatic refresh for all nodes using the account. It does not delete the Proxy file. Use **Initialise** to reconnect.
+- **Interval Info** only reports timing. Use it while a refresh is scheduled, not to check account health.
+
+#### Push Diagnostics
+
+Enable **Events** in Alexa Account. The diagnostic node makes no requests and does not sign in or reconnect.
+
+1. To observe setup, turn off **Auto Init** and send `start` before sign-in. At `armed`, trigger **Initialise** on a separate node for the same account. `connecting` waits for the stream; `running` means observation has begun. Starting at `ready` observes the existing stream without recovering earlier data.
+2. Inject a timestamp, change the Echo's volume and read again after 30 seconds. Compare the changes. To check a later ping, wait over three minutes after the first ping.
+3. Send `stop` for final counts. Only one node can measure per account. Another `start` on that node replaces the window. The ten minutes include the wait for sign-in. **Reset** ends the window during sign-in or while connected. A disconnect, retry, client replacement, account refresh or account error also ends it. A push error before the stream opens gives `setup-error`. An `account-error` need not mean a disconnect.
+
+With **Events** on, the Node-RED log records each `Push attempt` even outside a measurement: `initial` for the first start, `retry` for the same push client or `replacement` for a new one. `connectionAttempt` matches the logged ID or is `null` if unknown. It identifies a start, not a successful connection. Counts cover the account during the window, not a single attempt or device. Late signals after a retry can affect both the counts and the library's `connected` flag.
+
+- `registrationAttempts` counts observed registrations. For the last one, compare `registrationHttpStatus`, `registrationRedirects` and `registrationFinalStatus`. `registrationResult` distinguishes a direct 200 or 204 (`http-ok`) from success only on a follow-up GET (`redirected`). A reused sign-in or a late start can leave it `unseen`.
+- `fromSetup` indicates a start before sign-in. `streamSeen` indicates an observed stream. `httpStatus` and `firstDataMs` (milliseconds from `start` to the first block) are `null` if not observed.
+- `pingCalls`, `pingsSent`, `pingAcks` and `pingErrors` count attempts, accepted sends, replies and errors, including the first ping if observed (`initialPing`). Neither a reply nor an open stream proves event delivery.
+- `dataChunks` includes framing, not pings. Compare `parserCalls`, valid `messages`, `invalidMessages` and decoded `commands`. A valid message may yield no command (`withoutCommand`). `unexpectedResponses` counts only explicit warnings; `pushErrors` counts push errors.
+- Compare `rawEvents`, `volumeEvents` and `activityEvents` with `rawSends`, `volumeSends` and `activitySends`. Each matching Alexa Event node counts its own sends.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <script type="text/javascript">
@@ -97,6 +94,17 @@
 				case 'pushDiagnostics': return 'Push Diagnostics';
 				default: return 'Alexa Init';
 			}
+		},
+		oneditprepare: function () {
+			const select = $('#node-input-option');
+			const tip = RED.nodes.getType('alexa-remote-account').editorTip(this, select).insertAfter(select.parent());
+			const notice = $('<p>', { role: 'status' }).insertAfter(tip);
+			const updateNotice = () => {
+				const sensitive = ['initialise', 'fresh', 'refresh'].includes(select.val());
+				notice.text(sensitive ? this._('tips.privateOutput') : '').toggle(sensitive);
+			};
+			select.on('change', updateNotice);
+			updateNotice();
 		},
 		labelStyle: function () {
 			return this.name ? "node_label_italic" : "";

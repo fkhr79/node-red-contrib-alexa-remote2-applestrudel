@@ -10,27 +10,29 @@
 	<div id="node-input-inputs_div" />
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-list">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-list">
+Reads Alexa lists and adds, edits or removes individual entries.
 
-	<p>Interface to Alexa Lists.</p>
-	<hr>
-	<h3><strong>Info</strong></h3>
-	<ul>
-		<li>Use <strong>Get Lists</strong> to see your lists. Choose <strong>Get List Items</strong> to read a list, or <strong>Add Item</strong>, <strong>Edit Item</strong> or <strong>Remove Item</strong> to change it.</li>
-	</ul>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Inputs
+
+Each message triggers one action. Wait for the account to be `ready`; earlier requests are not queued. In **List**, choose a list or supply its `listId` as a string. For example, select the `msg` input type and enter `payload` if the message carries the list ID there.
+
+### Outputs
+
+- **Get Lists** sets `msg.payload` to an array of lists with `listId`.
+- **Get List Items** returns an array of entries with `id`, `value`, `completed` and `version`. An empty result is `[]`. The request uses the library’s default limit of 100.
+- **Add Item** and **Edit Item** return the service’s item results, which use `itemId` rather than the `id` from **Get List Items**. **Remove Item** forwards the deletion response, not an updated list.
+
+### Details
+
+**Add Item** creates an entry from **Text**. To modify one, first read **Get List Items**. Set **Item Id** to the entry’s `id` (not the list ID) and **Version** to its current numeric `version`, not a string or a fixed default.
+
+**Edit Item** replaces **Text** each time. To change only the status, reuse the existing `value` as **Text**. **Completed** = `true` marks the item done, `false` reopens it and `unchanged` preserves the status. **Remove Item** deletes the entry. If a version conflict occurs, read the entries again and check the target before retrying. A failed operation does not send a success message.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <style>
@@ -106,6 +108,7 @@
 			return this.name ? 'node_label_italic' : '';
 		},
 		oneditprepare: function () {
+			const editorTip = RED.nodes.getType('alexa-remote-account').editorTip.bind(null, this);
 			console.log('loaded', this.config);
 
 			class EventEmitter {
@@ -923,27 +926,19 @@
 				['removeItem',    '&#xf068; Remove Item'],      // minus
 			]);
 			arFormRow(select, 'Select', 'fa fa-sort').insertBefore(inputs);
+			editorTip(select).insertBefore(inputs);
 			const divider = $('<hr>').css({ margin: '12px 0px' }).insertBefore(inputs);
 			const info = arTips().insertBefore(inputs);
 
 			select.on('change', () => inputs.arInputGroups('group', select.arSelect('value')));
 
-			function updateInfo() {
-				if(loader.state === 'loading') {
-					return info.arTips('show', '<b>Note:</b> Loading...');
-				} else if (loader.state === 'failure') {
-					return info.arTips('show', '<b>Note:</b> Select an initialised account first to be able to select from a list of devices!');
-				}
-
-				const value = select.arSelect('value');
+			const updateInfo = () => {
 				let message = '';
-
-				if(loader.messages.lists) {
-					message += `Loading lists failed: "${loader.messages.lists}"`;
-        }
-        
-				info.arTips('show', message ? `<b>Warning:</b> ` + message : false);
-			}
+				if (loader.state === 'loading') message = this._('tips.loading');
+				else if (loader.state === 'failure') message = this._('tips.unavailable');
+				else if (loader.messages.lists) message = this._('tips.failure') + ' ' + loader.messages.lists;
+				info.text(message).toggle(!!message);
+			};
 			loader.on('change', updateInfo);
 			updateInfo();
 

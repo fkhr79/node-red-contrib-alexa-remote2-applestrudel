@@ -2,10 +2,19 @@ name: Tests
 
 on:
   pull_request:
-    branches: [master]
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    outputs:
+      artifact:
+        value: ${{ jobs.test.outputs.artifact }}
+      sha512:
+        value: ${{ jobs.test.outputs.sha512 }}
 
 permissions:
   contents: read
@@ -20,21 +29,36 @@ jobs:
       matrix:
         include:
           - node: "22.18.0"
+            check: rejection
             digest: sha256:752ea8a2f758c34002a0461bd9f1cee4f9a3c36d48494586f60ffce1fc708e0e
           - node: "22.19.0"
+            check: minimum
             digest: sha256:4a4884e8a44826194dff92ba316264f392056cbe243dcc9fd3551e71cea02b90
           - node: "24.24.0"
+            check: node24
             digest: sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
-    steps:
+    # Each matrix row sets only its own output after both phases pass.
+    outputs:
+      rejection: ${{ steps.suite.outputs.rejection }}
+      minimum: ${{ steps.suite.outputs.minimum }}
+      node24: ${{ steps.suite.outputs.node24 }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      sha512: ${{ steps.suite.outputs.sha512 }}
+    env:
+      VERSION: ${{ matrix.node }}
+      DIGEST: ${{ matrix.digest }}
+      CHECK: ${{ matrix.check }}
+    steps: &node-tests
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install dependencies, then run tests without network access
-        shell: bash
+        id: suite
         env:
-          VERSION: ${{ matrix.node }}
-          IMAGE: node:${{ matrix.node }}-bookworm-slim@${{ matrix.digest }}
+          RELEASE: ${{ inputs.release }}
+        shell: bash
         run: |
+          IMAGE="node:${VERSION}-bookworm-slim@${DIGEST}"
           work=$(mktemp -d "$RUNNER_TEMP/applestrudel-XXXXXXXX")
           mkdir "$work/src"
           git archive HEAD | tar -xf - -C "$work/src"
@@ -42,4 +66,82 @@ jobs:
                    --user "$(id -u):$(id -g)" --env HOME=/tmp --env VERSION
                    --mount "type=bind,src=$work,dst=/work" --workdir /work/src)
           docker run "${options[@]}" "$IMAGE" bash .github/ci.sh install
+          # Only the release caller can keep the Node 24 installation archive.
+          if [[ $RELEASE == true && $CHECK == node24 ]]; then
+            archives=("$work"/*.tgz)
+            [[ ${#archives[@]} == 1 && -f ${archives[0]} && ! -L ${archives[0]} ]]
+            checksum=$(sha512sum "${archives[0]}")
+          fi
           docker run "${options[@]}" --network none "$IMAGE" bash .github/ci.sh test
+          if [[ $RELEASE == true && $CHECK == node24 ]]; then
+            [[ -f ${archives[0]} && ! -L ${archives[0]} && $(sha512sum "${archives[0]}") == "$checksum" ]]
+            echo "archive=${archives[0]}" >> "$GITHUB_OUTPUT"
+            echo "sha512=${checksum%% *}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "$CHECK=passed" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: inputs.release && env.CHECK == 'node24'
+        with:
+          name: npm-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.suite.outputs.archive }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  node26:
+    name: Node.js 26 / Node-RED 4 and 5 (advisory)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    continue-on-error: true
+    env:
+      VERSION: "26.15.1"
+      DIGEST: sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
+      CHECK: advisory
+    steps: *node-tests
+
+  dependencies:
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      review: ${{ steps.review.outcome }}
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        id: review
+        with:
+          warn-only: true
+          fail-on-scopes: runtime, development, unknown
+          license-check: false
+          show-openssf-scorecard: false
+          comment-summary-in-pr: never
+
+  required:
+    # A manual run without a dependency review must not satisfy the PR check.
+    name: ${{ github.event_name == 'pull_request' && 'PR checks' || 'Branch checks' }}
+    if: always()
+    needs: [test, dependencies]
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Verify required results
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          TESTS: ${{ needs.test.result }}
+          REJECTION: ${{ needs.test.outputs.rejection }}
+          MINIMUM: ${{ needs.test.outputs.minimum }}
+          NODE24: ${{ needs.test.outputs.node24 }}
+          REVIEW: ${{ needs.dependencies.result }}
+          REVIEW_STEP: ${{ needs.dependencies.outputs.review }}
+        run: |
+          if [[ $TESTS != success || $REJECTION != passed || $MINIMUM != passed || $NODE24 != passed ]]; then
+            echo "::error::Required tests incomplete: matrix=$TESTS rejection=$REJECTION minimum=$MINIMUM node24=$NODE24"
+            exit 1
+          fi
+          if [[ $EVENT == pull_request && ( $REVIEW != success || $REVIEW_STEP != success ) ]]; then
+            echo "::error::Dependency review incomplete: job=$REVIEW step=$REVIEW_STEP"
+            exit 1
+          fi

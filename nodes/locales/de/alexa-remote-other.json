@@ -1,0 +1,25 @@
+{
+	"tips": {
+		"unavailable": "Für die Auswahl von Geräten, Weckern und Erinnerungen ein Konto wählen und auf ready warten.",
+		"get": "Unter What die gewünschten Daten wählen. Jede Eingangsnachricht löst eine Abfrage für das Konto aus; eine Geräteauswahl ist nicht nötig.",
+		"get_accounts": "Liefert Alexa-Kommunikationskonten mit dem Feld commsId. Die Abfrage listet keine Account-Nodes aus Node-RED auf.",
+		"get_contacts": "Ruft Kontakte des Kommunikationskontos ab, auch solche ohne Alexa. Persönliche Angaben nicht in gemeinsam genutzten Protokollen speichern.",
+		"get_conversations": "Liefert die Konversationen des Kontos als Array in msg.payload. Dabei werden keine Nachrichten verschickt.",
+		"get_notifications": "Liefert Wecker, Timer und Erinnerungen aller Geräte als Array. Für ein einzelnes Gerät Alexa Echo → Get → Notifications verwenden.",
+		"get_automationRoutines": "Gespeicherte Routinen anhand der automationId ermitteln und ihren Status prüfen. Die Abfrage startet keine Routine.",
+		"get_musicProviders": "Mit den Feldern displayName und id lässt sich der passende Musikanbieter für eine Routine ermitteln. Die Abfrage startet keine Wiedergabe.",
+		"get_activities": "Count und Offset müssen Zahlen sein. Die aktuelle Bibliothek ignoriert beide beim Abruf des Sprachverlaufs, daher das Array im Flow filtern.",
+		"get_list": "Unter List type zwischen To-do und Shopping wählen. Der Node fordert bis zu 100 Einträge an und gibt sie in msg.payload aus.",
+		"get_homeGroup": "Liefert das Kommunikationsprofil mit homeGroupId, keine Liste von Smart-Home-Geräten oder Lautsprechergruppen.",
+		"get_cards": "Unter Count die Höchstzahl der Verlaufskarten aus der Alexa-App als Zahl angeben, etwa 2. Ohne Treffer bleibt das Array leer.",
+		"get_skills": "Jeder Eintrag enthält die Felder id, name und type. Der Abruf startet keinen Skill.",
+		"addListItem": "Unter List zwischen To-do und Shopping wählen und unter Text den Eintrag angeben. Jede Eingangsnachricht fügt einen neuen offenen Eintrag hinzu.",
+		"addNotification": "Type, Device, Label und Status festlegen. Für Timer die Dauer unter Countdown angeben, für Alarm und Reminder den Zeitpunkt unter Date & Time.",
+		"addNotification_Reminder": "Unter Label den Erinnerungstext und unter Date & Time einen künftigen Zeitpunkt angeben. Das Ziel unter Device auswählen und Status auf On setzen.",
+		"addNotification_Alarm": "Unter Device das Gerät, unter Date & Time einen künftigen Zeitpunkt und unter Sound den Ton wählen. Mit Status auf On entsteht pro Nachricht ein aktiver Wecker.",
+		"addNotification_Timer": "Unter Device das Gerät wählen, Label angeben und Countdown in Sekunden setzen. Mit Status auf On startet jede Eingangsnachricht einen neuen Timer.",
+		"changeNotification": "Unter Notification den Eintrag wählen. Bei Timern Status und Date or Time angeben, da der Node bei leerer Dauer null als Restzeit sendet.",
+		"removeNotification": "Die Auswahl unter Notification vor dem Auslösen prüfen. Der Eintrag wird ohne Rückfrage gelöscht; zum Deaktivieren dient Change Notification.",
+		"checkAuthentication": "Prüft die bestehende Sitzung ohne Neuanmeldung und liefert true oder false. Das unter Account gewählte Konto muss bereits den Status ready haben."
+	}
+}
