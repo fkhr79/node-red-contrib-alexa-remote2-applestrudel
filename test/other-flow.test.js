@@ -1,9 +1,17 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { account, mockHttp, mount } = require('./helpers/flow');
+const { account, mockHttp, mount, checkReadResponses } = require('./helpers/flow');
 
 function other(t, owner, option, value) {
 	return mount(t, 'other', owner, { config: { option, value } });
+}
+
+for (const [what, key] of [['conversations', 'conversations'], ['notifications', 'notifications'], ['cards', 'cards'], ['list', 'values']]) {
+	test(`Other ${what} rejects missing results but accepts an empty list`, async t => {
+		const owner = account();
+		const node = other(t, owner, 'get', { what, count: 5, list: 'TASK' });
+		await checkReadResponses(t, owner, node, key, []);
+	});
 }
 
 test('a failed notification load sends nothing and the next input returns all devices in one message', async t => {

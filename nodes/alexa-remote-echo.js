@@ -1,5 +1,6 @@
 const tools = require('../lib/common.js');
-
+// alexa-remote2 returns without a callback for unknown commands. Keep jump for existing flows.
+const musicCommands = new Set(['play', 'pause', 'next', 'previous', 'forward', 'rewind', 'volume', 'shuffle', 'repeat', 'jump']);
 
 module.exports = function (RED) {
 
@@ -31,7 +32,7 @@ module.exports = function (RED) {
 
 					switch(value.what) {
 						case 'media': return alexa.getMediaPromise(value.device).then(send).catch(error);
-						case 'playerInfo': return alexa.getPlayerInfoPromise(value.device).then(o => o.playerInfo).then(send).catch(error);
+						case 'playerInfo': return alexa.getPlayerInfoPromise(value.device).then(tools.responseField('playerInfo', {})).then(send).catch(error);
 						//case 'alarmVolume': return alexa.getDeviceNotificationStatePromise(value.device).then(send).catch(error);
 					}
 
@@ -45,18 +46,17 @@ module.exports = function (RED) {
 								if(all)	return send(Array.from(alexa.deviceByIdExt.values()));
 								else	return send(device);
 							}
-							else {
-								if(all) return alexa.getDevicesPromise().then(o => o.devices).then(send).catch(error);
-								else 	return alexa.getDevicesPromise().then(response => {
-									const found = response.devices.find(o => o.serialNumber === device.serialNumber);
-									if(!found) throw new Error(`no response for device: "${device.accountName}" (${device.serialNumber})`);
-									return found;
-								}).then(send).catch(error);
-							}
+							return alexa.getDevicesPromise().then(tools.responseField('devices', [{}])).then(list => {
+								if (all) return list;
+								const found = list.find(o => o.serialNumber === device.serialNumber);
+								if (!found) throw new Error(`no response for device: "${device.accountName}" (${device.serialNumber})`);
+								return found;
+							}).then(send).catch(error);
 
 						case 'notifications':
-							if(all)	return alexa.getNotificationsPromise().then(o => o.notifications).then(send).catch(error);
-							else	return alexa.getNotificationsPromise().then(o => o.notifications).then(list => list.filter(o => o.deviceSerialNumber === device.serialNumber)).then(send).catch(error);
+							return alexa.getNotificationsPromise().then(tools.responseField('notifications', [{}]))
+								.then(list => all ? list : list.filter(o => o.deviceSerialNumber === device.serialNumber))
+								.then(send).catch(error);
 					}
 
 					const find = all ? (list => list) : (list => {
@@ -67,15 +67,16 @@ module.exports = function (RED) {
 
 					switch(value.what) {
 						case 'alarmVolume': 	return alexa.getDeviceNotificationStatesExt()	.then(list => find(list)).then(send).catch(error);
-						case 'preferences': 	return alexa.getDevicePreferencesPromise()		.then(o => o.devicePreferences).then(list => find(list)).then(send).catch(error);
-						case 'doNotDisturb': 	return alexa.getDoNotDisturbPromise()					.then(o => o.doNotDisturbDeviceStatusList).then(list => find(list)).then(send).catch(error);
-						case 'wakeWord': 			return alexa.getWakeWordsPromise()						.then(o => o.wakeWords).then(list => find(list)).then(send).catch(error);
-						case 'bluetooth': 		return alexa.getBluetoothPromise()						.then(o => o.bluetoothStates).then(list => find(list)).then(send).catch(error);
+						case 'preferences': 	return alexa.getDevicePreferencesPromise()		.then(tools.responseField('devicePreferences', [{}])).then(find).then(send).catch(error);
+						case 'doNotDisturb': 	return alexa.getDoNotDisturbPromise()					.then(tools.responseField('doNotDisturbDeviceStatusList', [{}])).then(find).then(send).catch(error);
+						case 'wakeWord': 			return alexa.getWakeWordsPromise()						.then(tools.responseField('wakeWords', [{}])).then(find).then(send).catch(error);
+						case 'bluetooth': 		return alexa.getBluetoothPromise()						.then(tools.responseField('bluetoothStates', [{}])).then(find).then(send).catch(error);
 						default: 				return error(`invalid input: "${JSON.stringify(config)}"`);
 					}
 				
 				case 'command': 
 					if(!tools.matches(value, { device: '', what: '', value: undefined })) return error(`invalid input: "${JSON.stringify(config)}"`);
+					if (!musicCommands.has(value.what)) throw new Error('Alexa Echo: unsupported music command');
 					return alexa.sendCommandPromise(value.device, value.what, value.value).then(send).catch(error);
 				
 				case 'bluetooth': 

@@ -27,16 +27,16 @@ module.exports = function (RED) {
 					switch(value.what) {
 						case 'accounts': 						return alexa.getAccountPromise						().then(send).catch(error);
 						case 'contacts': 						return alexa.getContactsPromise						().then(send).catch(error);
-						case 'conversations': 			return alexa.getConversationsPromise			().then(o => o.conversations).then(send).catch(error);
+						case 'conversations': 			return alexa.getConversationsPromise			().then(tools.responseField('conversations', [])).then(send).catch(error);
 						case 'automationRoutines': 	return alexa.getAutomationRoutinesPromise	().then(send).catch(error);
 						case 'musicProviders': 			return alexa.getMusicProvidersPromise			().then(send).catch(error);
 						case 'homeGroup':						return alexa.getHomeGroupPromise					().then(send).catch(error);
-						case 'notifications':				return alexa.getNotificationsPromise			().then(o => o.notifications).then(send).catch(error);
+						case 'notifications':				return alexa.getNotificationsPromise			().then(tools.responseField('notifications', [])).then(send).catch(error);
 						case 'skills':							return alexa.getSkillsExt									().then(send).catch(error);
 
 						case 'list':
 							if(!tools.matches(value, { list: '' })) return error(`invalid input: "${JSON.stringify(config)}"`);
-							return alexa.getListExt(value.list).then(o => o.values).then(send).catch(error);
+							return alexa.getListExt(value.list).then(tools.responseField('values', [])).then(send).catch(error);
 
 						case 'activities': 			
 							if(!tools.matches(value, { count: 10, offset: 1 })) return error(`invalid input: "${JSON.stringify(config)}"`);
@@ -44,7 +44,7 @@ module.exports = function (RED) {
 
 						case 'cards':				
 							if(!tools.matches(value, { count: 10 })) return error(`invalid input: "${JSON.stringify(config)}"`);
-							return alexa.getCardsPromise(value.count, '%t').then(o => o.cards).then(send).catch(error);
+							return alexa.getCardsPromise(value.count, '%t').then(tools.responseField('cards', [])).then(send).catch(error);
 
 						default: 					
 							return error(`invalid input: "${JSON.stringify(config)}"`);
