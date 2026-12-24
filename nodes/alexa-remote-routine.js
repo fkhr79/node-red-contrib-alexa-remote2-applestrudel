@@ -1,5 +1,23 @@
 const tools = require('../lib/common.js');
 
+// Alexa displays plain text separately from speech. Only skip complete tags:
+// attributes may contain a quoted '>' but never another '<'.
+function announcementDisplay({ type, text }) {
+	const tag = /<\/?[a-z][\w.:-]*(?:\s+[\w.:-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'|[^\s"'=<>`]+))*\s*\/?>/gi;
+	const parts = [];
+	let start = 0;
+	for (const match of text.matchAll(tag)) {
+		parts.push(text.slice(start, match.index));
+		start = match.index + match[0].length;
+	}
+	parts.push(text.slice(start));
+	const body = parts.join('');
+	// A remaining '<' starts broken SSML, but can be a plain-text comparison.
+	if (type === 'ssml') return body.split('<', 1)[0];
+	// Separate fragments that joined into a new tag without deleting more text.
+	return body.replace(tag, joined => '< ' + joined.slice(1));
+}
+
 module.exports = function (RED) {
 	function AlexaRemoteRoutine(input) {
 		RED.nodes.createNode(this, input);
@@ -131,7 +149,7 @@ module.exports = function (RED) {
 										locale: locale,
 										display: {
 											title: 'Node-RED',
-											body: node.payload.text.replace(/<[^>]+>/g, '')
+											body: announcementDisplay(node.payload)
 										},
 										speak: {
 											type: node.payload.type === 'ssml' ? 'ssml' : 'text',

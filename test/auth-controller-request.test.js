@@ -25,7 +25,7 @@ async function testRequestWorksWithoutGlobalFetch() {
 			assert.strictEqual(req.headers['user-agent'], 'test-agent');
 			res.setHeader('Set-Cookie', [
 				'csrf=test-csrf; Path=/; Secure',
-				'session-id=test-session; Path=/; Secure',
+				'session-id=test-session; Path=/; Secure; HttpOnly',
 			]);
 			res.end('ok');
 		}, async baseUrl => {
@@ -41,7 +41,7 @@ async function testRequestWorksWithoutGlobalFetch() {
 			assert.strictEqual(response.statusCode, 200);
 			assert.deepStrictEqual(response.headers['set-cookie'], [
 				'csrf=test-csrf; Path=/; Secure',
-				'session-id=test-session; Path=/; Secure',
+				'session-id=test-session; Path=/; Secure; HttpOnly',
 			]);
 		});
 	}
@@ -64,7 +64,7 @@ async function testRequestKeepsCookiesAcrossRedirects() {
 
 		assert.strictEqual(req.url, '/final');
 		seenCookieHeaders.push(req.headers.cookie || '');
-		res.setHeader('Set-Cookie', 'session-id=final-session; Path=/; Secure');
+		res.setHeader('Set-Cookie', 'session-id=final-session; Path=/; Secure; HttpOnly');
 		res.end('ok');
 	}, async baseUrl => {
 		const controller = new AlexaAuthController({}, {});
@@ -81,7 +81,7 @@ async function testRequestKeepsCookiesAcrossRedirects() {
 		assert.strictEqual(response.statusCode, 200);
 		assert.deepStrictEqual(response.headers['set-cookie'], [
 			'csrf=redirect-csrf; Path=/; Secure',
-			'session-id=final-session; Path=/; Secure',
+			'session-id=final-session; Path=/; Secure; HttpOnly',
 		]);
 		assert.strictEqual(seenCookieHeaders[0], 'csrf=redirect-csrf; ubid-main=old-ubid');
 	});
