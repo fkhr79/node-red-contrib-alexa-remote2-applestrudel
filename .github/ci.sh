@@ -5,6 +5,9 @@ set -euo pipefail
 red_versions=(4.1.20 5.0.12)
 name=node-red-contrib-alexa-remote2-applestrudel
 profile=/work/profile
+previous=/work/previous
+# Only /work survives the switch to the network-disabled test container.
+export npm_config_cache=/work/npm-cache
 
 # Compare the entire existing installation, not just its version: the source
 # and the last published release may still have the same version number.
@@ -32,6 +35,9 @@ if [[ $1 == install ]]; then
     node -e 'const fs = require("node:fs"); require("node:assert")(fs.readFileSync("/work/before").equals(fs.readFileSync("/work/after")), "Existing installation changed")'
   else
     npm ci --engine-strict --ignore-scripts
+    # Keep one pristine 5.1.2 profile for both Node-RED versions.
+    cp -R "$profile" "$previous"
+    npm install --prefix "$previous" --save-exact "$name@5.1.2"
     npm install --prefix "$profile" /work/*.tgz
   fi
   for red in "${red_versions[@]}"; do
@@ -50,6 +56,7 @@ fi
 for red in "${red_versions[@]}"; do
   if [[ $VERSION != 22.18.0 ]]; then
     NODE_PATH="/work/red-$red/node_modules" node --test .github/jsonata.cjs
+    node .github/package-upgrade.cjs "/work/red-$red/node_modules/node-red" /work/*.tgz "$previous"
   fi
   cp -R "$profile" "/work/user-$red"
   node .github/package-smoke.cjs "$red"
