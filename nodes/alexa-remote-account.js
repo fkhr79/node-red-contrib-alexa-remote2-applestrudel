@@ -278,23 +278,23 @@ function accountHttpResponse(RED, property, label, req, res) {
 	const account = RED.nodes.getNode(req.query.account);
 	
 	if(!account) {
-		res.writeHeader(400, {'Content-Type': 'text/plain'});
+		res.writeHead(400, {'Content-Type': 'text/plain'});
 		return res.end(`Could not load ${label}: Account not deployed!`);
 	}
 	
 	if(account.state.code !== 'READY') {
-		res.writeHeader(400, {'Content-Type': 'text/plain'});
+		res.writeHead(400, {'Content-Type': 'text/plain'});
 		return res.end(`Could not load ${label}: Account not initialised!`);
 	}
 	
 	// this won't throw, update failures are reported through ui.errors
 	(req.query.refresh === '1' ? account.builders[property]() : Promise.resolve()).then(() => {
 		if(!account.ui.hasOwnProperty(property)) {
-			res.writeHeader(500, {'Content-Type': 'text/plain'});
+			res.writeHead(500, {'Content-Type': 'text/plain'});
 			return res.end(`Could not load ${label}: Account is missing "${property}" property!`);
 		}
 
-		res.writeHeader(200, {'Content-Type': 'application/json'});
+		res.writeHead(200, {'Content-Type': 'application/json'});
 		res.end(typeof account.ui[property] === 'string' ? account.ui[property] : JSON.stringify(account.ui[property]));
 	});
 }
@@ -640,21 +640,21 @@ module.exports = function (RED) {
 		const label = 'Sounds';
 
 		if (!account) {
-			res.writeHeader(400, { 'Content-Type': 'text/plain' });
+			res.writeHead(400, { 'Content-Type': 'text/plain' });
 			return res.end(`Could not load ${label}: Account not deployed!`);
 		}
 
 		if (account.state.code !== 'READY') {
-			res.writeHeader(400, { 'Content-Type': 'text/plain' });
+			res.writeHead(400, { 'Content-Type': 'text/plain' });
 			return res.end(`Could not load ${label}: Account not initialised!`);
 		}
 
 		account.alexa.getSoundsExt(device).then(sounds => {
 			const pairs = sounds.map(sound => [JSON.stringify(sound), sound.displayName]);
-			res.writeHeader(200, { 'Content-Type': 'application/json' });
+			res.writeHead(200, { 'Content-Type': 'application/json' });
 			res.end(JSON.stringify(pairs));
 		}).catch(() => {
-			res.writeHeader(400, { 'Content-Type': 'text/plain' });
+			res.writeHead(400, { 'Content-Type': 'text/plain' });
 			return res.end('Could not load sounds.');
 		});
 	});
