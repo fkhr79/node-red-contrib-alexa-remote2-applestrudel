@@ -1,0 +1,11 @@
+{
+	"tips": {
+		"initialise": "Connects the account at manual startup or after a failure. Proxy reuses sign-in data from msg.payload or the saved file if available.",
+		"fresh": "In Proxy mode, starts a new sign-in without reading msg.payload or the saved file. A successful sign-in can overwrite the file. To keep it, change File Path first.",
+		"refresh": "Requires ready. Tries to reconnect using the current session. If the connection has failed, use Initialise instead.",
+		"update": "Requires ready. Reloads devices, routines and other account data without signing in again.",
+		"reset": "Disconnects every node using this account and stops automatic refresh. The Proxy file stays on disk. Use Initialise to reconnect.",
+		"interval": "Returns the calculated next refresh time in msg.payload without refreshing the account. Only meaningful while the refresh timer is running.",
+		"privateOutput": "The output can contain sign-in data. Do not send it to Debug or a log."
+	}
+}

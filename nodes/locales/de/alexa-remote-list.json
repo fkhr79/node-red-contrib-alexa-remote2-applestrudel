@@ -1,0 +1,12 @@
+{
+	"tips": {
+		"getLists": "Liefert die verfügbaren Listen. Mit listId kann eine Liste für eine andere Aktion ausgewählt werden.",
+		"getListItems": "Eine Liste wählen oder ihre listId angeben. Jeder Eintrag liefert id und version zum Bearbeiten oder Löschen.",
+		"addItem": "Fügt den Text bei jeder eingehenden Nachricht als neuen Eintrag zur gewählten Liste hinzu.",
+		"editItem": "Aus Get List Items die id und die aktuelle numerische version übernehmen. Text ersetzt den Eintragstext. Completed = unchanged behält den Status bei.",
+		"removeItem": "Löscht den Eintrag, nicht die Liste. Dazu id und aktuelle numerische version aus Get List Items verwenden. Zum Abhaken stattdessen Edit Item wählen.",
+		"loading": "Listen werden geladen …",
+		"unavailable": "Ein verbundenes Konto wählen, um Listen nach Namen auszuwählen.",
+		"failure": "Listen konnten nicht geladen werden."
+	}
+}

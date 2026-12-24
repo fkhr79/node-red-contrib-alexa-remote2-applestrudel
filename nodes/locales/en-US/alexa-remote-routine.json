@@ -1,0 +1,21 @@
+{
+	"tips": {
+		"unavailable": "Select an account and wait for ready to choose devices, routines and music providers from the lists.",
+		"speak": "Enter Text and choose Devices. Regular needs at least one Echo; with Announcement or SSML, an empty list targets all devices on the account.",
+		"speakAtVolume": "Enter Text, select Devices and set Volume to a fixed level (Set) or an offset (Add). The node adjusts and restores only known volume levels.",
+		"textCommand": "Enter a request such as “What’s the weather?” and select Devices. Alexa treats it as a voice command on each Echo instead of reading the words aloud.",
+		"wait": "Enter the delay in seconds. In Serial it delays the next step; in Parallel the other branches start without waiting.",
+		"stop": "Under Devices, choose where to stop playback. All Devices targets the entire account; Stop does not cancel later steps.",
+		"prompt": "Select a request such as Weather or Next Event and choose Devices. Alexa speaks the answer on each Echo; the node does not return it as data.",
+		"phrase": "Choose a category such as Compliments and select Devices. Alexa picks a phrase at random; use Speak for fixed wording.",
+		"sound": "Choose a sound to play on the selected Devices. For a dynamic choice, pass the sound ID, for example amzn_sfx_doorbell_01 for Doorbell 1.",
+		"volume": "Select Devices and a Mode. Set uses a fixed level (0–100); Add raises or lowers it and skips devices that report no volume.",
+		"music": "Choose one Echo or group and a Provider, then enter a song, artist or station in Search. Duration is optional and uses seconds.",
+		"smarthome": "Choose a target and a supported Action. Fill in the fields that appear, such as Brightness for a light or Scale and Value for a thermostat.",
+		"skill": "Select a skill and choose the target Echo under Device. To launch a skill from a message, supply its ID, not its display name.",
+		"routine": "Choose a saved routine and a Device. The selected Echo replaces current-device placeholders, not targets already fixed in the routine.",
+		"pushNotification": "Enter the message to send to the account’s Alexa app. A blank Title defaults to Node-RED; no Echo is required.",
+		"node": "Add steps and drag to reorder them. Serial runs them in order and Parallel starts them together; nest another Node to combine both modes.",
+		"custom": "Supply one object with type and payload, by default in msg.payload. For several steps, use type node and put the steps in payload.children."
+	}
+}

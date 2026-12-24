@@ -1,0 +1,25 @@
+{
+	"tips": {
+		"unavailable": "Choose an account and wait for ready to load the lists of devices and notifications.",
+		"get": "Choose an account query under What. One input message requests the data once; no device selection is needed.",
+		"get_accounts": "Read the Alexa communication accounts and their commsId values. These are not the Account nodes in Node-RED.",
+		"get_contacts": "Read contacts for the Alexa communication account, including contacts who may not use Alexa. Keep personal details out of shared logs.",
+		"get_conversations": "Retrieve the conversation list for this account as one array in msg.payload. This does not send any messages.",
+		"get_notifications": "Read alarms, timers and reminders for all devices in one array. To filter by one Echo, use Alexa Echo → Get → Notifications.",
+		"get_automationRoutines": "Look up saved routines by automationId and check their status. This query does not run them.",
+		"get_musicProviders": "Match displayName to id to find a music provider for a routine. This query does not start playback.",
+		"get_activities": "Enter numbers for Count and Offset. The current library ignores both for voice history, so filter the returned array in the flow.",
+		"get_list": "Set List type to To-do or Shopping. The node requests up to 100 entries and puts the list items in msg.payload.",
+		"get_homeGroup": "Read the communication profile, including homeGroupId. This is not a list of smart home devices or speaker groups.",
+		"get_cards": "Set Count to a number, such as 2, to limit the Alexa app history cards requested. An empty array means there were no cards.",
+		"get_skills": "Look up skills on the account by id, name and type. This reads the list without launching a skill.",
+		"addListItem": "Choose To-do or Shopping under List and enter the item in Text. Each input adds a new unchecked item.",
+		"addNotification": "Select a Type and a compatible Device, then set Label and Status. A Timer needs a Countdown; an Alarm or Reminder needs a future Date & Time.",
+		"addNotification_Reminder": "Enter the reminder text in Label and a future date and time in Date & Time. Select a Device and set Status to On to activate the reminder.",
+		"addNotification_Alarm": "Choose a Device, set a future Date & Time and select a Sound. With Status set to On, each input requests a new active alarm.",
+		"addNotification_Timer": "Choose a Device, enter a Label and set Countdown in seconds. With Status set to On, each input starts a new timer.",
+		"changeNotification": "Select the Notification to update. For a timer, set Status and Date or Time explicitly: a blank duration sends null for the remaining time.",
+		"removeNotification": "Check the selected Notification before triggering this node. It deletes the entry without another prompt; use Change Notification to switch it off instead.",
+		"checkAuthentication": "Checks the current session and returns true or false without signing in. The Account must already be ready."
+	}
+}

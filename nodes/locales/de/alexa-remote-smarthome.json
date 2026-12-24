@@ -1,0 +1,20 @@
+{
+	"tips": {
+		"unavailable": "Für die Auswahl von Geräten und Gruppen ein verbundenes Konto wählen und auf ready warten.",
+		"limit": "Regelmäßige Abfragen vermeiden. Vor derselben Anfrage im selben Konto mehr als fünf Minuten warten, auch nach einem fehlgeschlagenen Abruf.",
+		"get": "Unter What Geräte, Gruppen oder unterstützte Befehle nachschlagen. Für aktuelle Werte wie die Helligkeit stattdessen Query wählen.",
+		"get_devices": "Ruft die Geräteliste bei Alexa ab. Die applianceId kennzeichnet das einzelne Gerät.",
+		"get_groups": "Ruft die Gruppen und ihre Mitglieder ab. Für Zustände der Gruppenmitglieder Query verwenden.",
+		"get_entities": "Listet Ziele für Aktionen und Routinen auf. Mit entityId lassen sich ähnlich benannte Ziele unterscheiden.",
+		"get_definitions": "Liefert die verfügbaren Aktionsdefinitionen und Parameter, ohne einen Gerätebefehl zu senden.",
+		"get_simplified": "Liest Geräte, Gruppen, Eigenschaften und Aktionen aus der gespeicherten Map nach entityId, ohne Alexa erneut abzufragen.",
+		"query": "Pro Zeile Appliance / Group und Property wählen. All Properties liefert alle gemeldeten Werte; bei leerer Liste die Abfragen als Array in msg.payload übergeben.",
+		"action": "Pro Zeile Appliance / Group, Action und bei Bedarf einen Wert wählen. Ohne Zeilen sendet der Node die Befehle aus dem Array in msg.payload.",
+		"discover": "Jede Nachricht startet die Suche nach neuen Geräten. Nach der Suche lässt sich die Geräteliste mit Get → Devices prüfen.",
+		"forget": "Eine Nachricht entfernt Einträge aus dem Alexa-Konto, nicht nur aus dem lokalen Speicher. Vor dem Auslösen das Ziel prüfen.",
+		"forget_device": "Unter Name or Id genau das zu entfernende Gerät wählen. Bei ähnlichen Namen die ID verwenden.",
+		"forget_group": "Name or Id bezeichnet die zu entfernende Gruppe, kein einzelnes Gerät darin.",
+		"forget_allDevices": "Jede Nachricht fordert an, ALLE Smart-Home-Geräte dieses Kontos zu entfernen. Es gibt keine weitere Rückfrage.",
+		"outputs": "Ein Ausgang pro Eintrag trennt die Ergebnisse. Bei weniger Ausgängen fasst der letzte die übrigen erfolgreichen Antworten als Array in msg.payload zusammen."
+	}
+}

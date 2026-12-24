@@ -1,0 +1,24 @@
+<script type="text/markdown" data-help-name="alexa-remote-list">
+Liest Alexa-Listen und fügt einzelne Einträge hinzu, ändert oder löscht sie.
+
+### Eingaben
+
+Jede Nachricht löst eine Aktion aus. Das Konto muss `ready` sein; frühere Anfragen werden nicht nachgeholt. Unter **List** eine Liste wählen oder ihre `listId` als Zeichenkette angeben. Beispiel: Steht die Listen-ID in `msg.payload`, den Typ `msg` und als Feld `payload` wählen.
+
+### Ausgaben
+
+- **Get Lists** gibt in `msg.payload` ein Array mit Listen und deren `listId` aus.
+- **Get List Items** liefert ein Array mit `id`, `value`, `completed` und `version` je Eintrag. Ein leeres Ergebnis ist `[]`. Die Bibliothek fragt standardmäßig bis zu 100 Einträge ab.
+- **Add Item** und **Edit Item** liefern die Ergebnisse des Dienstes mit `itemId` statt der `id` aus **Get List Items**. **Remove Item** reicht die Antwort auf den Löschvorgang weiter, keine aktualisierte Liste.
+
+### Details
+
+**Add Item** legt einen Eintrag mit dem Inhalt von **Text** an. Vor einer Änderung **Get List Items** ausführen. Für **Item Id** die `id` des Eintrags statt der Listen-ID verwenden. **Version** muss die aktuelle `version` als Zahl sein, keine Zeichenkette oder feste Vorgabe.
+
+**Edit Item** ersetzt jedes Mal den Text. Soll sich nur der Status ändern, den bisherigen `value` als **Text** übernehmen. **Completed** = `true` hakt den Eintrag ab, `false` öffnet ihn wieder und `unchanged` erhält den Status. **Remove Item** löscht den Eintrag. Bei einem Versionskonflikt die Liste erneut lesen und das Ziel vor dem nächsten Versuch prüfen. Bei einem Fehler wird keine Erfolgsmeldung gesendet.
+
+### Weitere Informationen
+
+- [Applestrudel auf npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel auf GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
+</script>

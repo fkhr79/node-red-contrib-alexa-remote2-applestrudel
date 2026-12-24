@@ -5,7 +5,7 @@
 	</div>
 	<hr>
 	<div class="form-row">
-        <label for=""> Auth Method</label>
+        <label for="node-config-input-authMethod"> Auth Method</label>
         <select id="node-config-input-authMethod" style="width: 70%;">
             <option value="proxy">Proxy</option>
             <option value="cookie">Cookie</option>
@@ -63,7 +63,6 @@
 			<option value="off">Off</option>
 		</select>
 	</div>
-	<p>Please enable Auto Query Activities only when you rely on device activity sent via Alexa Event node.</p>
 	<hr>
     <div class="form-row">
         <label for="node-config-input-alexaServiceHost"><i class="fa fa-amazon"></i> Service Host</label>
@@ -91,97 +90,31 @@
     </div>
 </script>
 
-<script type="text/x-red" data-help-name="alexa-remote-account">
-	<style>
-		table, th, td {
-			border-collapse: collapse;
-			border: 1px solid rgb(204, 204, 204);
-			padding: 4px 8px;
-		}
-	</style>
+<script type="text/markdown" data-help-name="alexa-remote-account">
+Shares a sign-in, device data and event connection across Alexa nodes.
 
-	<p>Alexa Account configuration node.</p>
-	<hr>
-	<h3><strong>Settings</strong></h3>
-	<ul>
-		<li><strong>Auth Method</strong>
-			<ul>
-				<li><strong>Proxy (recommended)</strong>
-					<ul>
-						<li>Sign in to Amazon in your browser. Open the link only on a trusted network. Never expose the proxy to the internet.</li>
-						<li><strong>This IP</strong> is the address your browser uses to reach the Node-RED host. Enter it without a protocol or port. Use a free <strong>Port</strong> (default <code>3456</code>).</li>
-						<li>To reuse your sign-in, set <strong>File Path</strong> to a private file in an existing, writable folder that survives restarts. Include the filename. A relative path works, but a full path makes the file easier to find.</li>
-						<li>Leave <strong>File Path</strong> blank to skip saving to disk. For manual control, see <strong>Alexa Init</strong>.</li>
-						<li><strong>Refresh</strong> sets how often a connected account tries to reconnect (default: 3 days). It does not guarantee that you stay signed in.</li>
-					</ul>
-				</li>
-				<li><strong>Cookie</strong>
-					<ul>
-						<li>Enter a fresh Alexa cookie for this account, not a Proxy file. Keep it private. See the <a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md">cookie guide</a>.</li>
-						<li>Older versions could save incomplete sign-in data. If sign-in keeps failing, use the current version of Applestrudel and sign in with <strong>Proxy</strong> using a new <strong>File Path</strong>.</li>
-					</ul>
-				</li>
-				<li><strong>Email &amp; Password (deprecated)</strong>
-					<ul>
-						<li>Use <strong>Proxy</strong> instead, especially if Amazon asks for a verification code or a CAPTCHA.</li>
-					</ul>
-				</li>
-			</ul>
-		</li>
-		<li><strong>Auto Init</strong>: Turn this on to connect at startup. If it is off, use <strong>Alexa Init</strong> with <strong>Initialise</strong>.</li>
-		<li><strong>Events</strong>: Turn this on to receive push events with <strong>Alexa Event</strong>.</li>
-		<li><strong>Auto Query Activities</strong>: Enable this only for <strong>Device Activity</strong>. It makes extra requests.</li>
-		<li><strong>Service Host, Page, Language</strong>: Use the settings for the Amazon marketplace linked to your Alexa account. See <strong>Setup</strong> below.</li>
-	</ul>
-	<hr>
-	<h3><strong>Setup</strong></h3>
-	<ol>
-		<li>Drag an <strong>Alexa Routine</strong> node into your flow and open it.</li>
-		<li>Click the edit button next to <strong>Account</strong>. Choose <strong>Proxy</strong> and leave <strong>Auto Init</strong> on.</li>
-		<li>Set <strong>Service Host</strong>, <strong>Page</strong> and <strong>Language</strong> for your account. Examples:
-			<table>
-				<thead>
-					<tr>
-						<th></th>
-						<th>Service Host</th>
-						<th>Page</th>
-						<th>Language</th>
-					</tr>
-				</thead>
-				<tbody>
-					<tr>
-						<td>USA</td>
-						<td>pitangui.amazon.com</td>
-						<td>amazon.com</td>
-						<td>en-US</td>
-					</tr>
-					<tr>
-						<td>UK</td>
-						<td>alexa.amazon.co.uk</td>
-						<td>amazon.co.uk</td>
-						<td>en-GB</td>
-					</tr>
-					<tr>
-						<td>GER</td>
-						<td>layla.amazon.de</td>
-						<td>amazon.de</td>
-						<td>de-DE</td>
-					</tr>
-				</tbody>
-			</table>
-		</li>
-		<li>Set <strong>This IP</strong> and <strong>Port</strong>. To save your session, give each account its own <strong>File Path</strong>.</li>
-		<li>Click <strong>Add</strong>, <strong>Done</strong>, then <strong>Deploy</strong>.</li>
-		<li>If the node shows a sign-in link, open it and sign in to Amazon. Wait for <code>ready</code>.</li>
-		<li>Reopen <strong>Alexa Routine</strong>. Choose <strong>Speak</strong> → <strong>Regular</strong>, enter <code>Hello World!</code> in <strong>Text</strong> and select one Echo under <strong>Devices</strong>.</li>
-		<li>Connect an <strong>Inject</strong> node to <strong>Alexa Routine</strong> and click <strong>Deploy</strong>. Click the Inject button once. You should hear “Hello World!” on the selected Echo.</li>
-	</ol>
-	<hr>
-	<h3><strong>References</strong></h3>
-	<ul>
-		<li><a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on npm</a></li>
-		<li><a href="https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel">Applestrudel on GitHub</a></li>
-	</ul>
+### Setup
+
+1. Open **Account** from an Alexa node. Choose **Proxy** and set **This IP** to the Node-RED host address reachable from the browser, without protocol or port. `localhost` means the browser’s own machine. Use a free **Port** (default `3456`). Make it reachable only from a trusted network, never from the internet.
+2. Match **Service Host**, **Page** and **Language** to the Alexa marketplace. For example:
+   - US: `pitangui.amazon.com`, `amazon.com`, `en-US`
+   - UK: `alexa.amazon.co.uk`, `amazon.co.uk`, `en-GB`
+   - Germany: `layla.amazon.de`, `amazon.de`, `de-DE`
+3. To reuse a sign-in, give each account its own **File Path**, including the filename. Use a private, existing, writable folder that survives restarts. A full path avoids ambiguity. Leave blank to skip the file. Saved Proxy data can override **Page**.
+4. Leave **Auto Init** on, save and deploy. If a link appears in the node status, open it and sign in. Wait for `ready`. With **Auto Init** off, trigger Alexa Init → **Initialise** manually instead.
+5. To test, open Alexa Routine → **Speak** → **Regular**, enter a short text, select one Echo and connect Inject to Alexa Routine. Deploy and trigger Inject once.
+
+### Settings
+
+- **Refresh** schedules a reconnect after a successful connection. The value is in days (default `3`); `0` disables the timer. It does not guarantee a valid session. After failure, use Alexa Init → **Initialise**. **Reset** stops the timer but keeps the file.
+- **Events** enables Alexa Event. Only **Device Activity** also needs **Auto Query Activities**, which requests voice history. Leave **Push Dispatch Host** blank to select the push server from **Page**.
+- **Language** applies to Alexa requests, not the editor. **"On" Keyword** connects the music search phrase to a multi-room group name, for example `on` or `auf`. Leave **User Agent** blank unless a specific client identifier is needed.
+- **Cookie** takes a current Alexa cookie, not a Proxy file. Keep it private. See the [cookie guide](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md). **Email & Password** is deprecated. For repeated sign-in failures, use **Proxy** with a new **File Path**.
+
+### References
+
+- [Applestrudel on npm](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+- [Applestrudel on GitHub](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel)
 </script>
 
 <script type="text/javascript">
@@ -216,6 +149,21 @@
         labelStyle: function () {
             return this.name ? 'node_label_italic' : '';
 		}, 
+		// Use the caller’s message catalogue. A tip belongs to one field, never to the saved flow.
+		editorTip: function (node, field, key = value => value) {
+			const id = 'alexa-tip-' + RED.nodes.id();
+			const tip = $('<div>', { id, class: 'form-tips alexa-remote-tip', 'aria-live': 'polite', 'aria-atomic': 'true' })
+				.css({ marginTop: 4, marginBottom: 8, overflowWrap: 'anywhere' });
+			const render = () => {
+				const name = typeof key === 'function' ? key(field.val()) : key;
+				const message = name && node._('tips.' + name, { defaultValue: '' });
+				tip.text(message || '').toggle(!!message);
+			};
+			field.attr('aria-describedby', [field.attr('aria-describedby'), id].filter(Boolean).join(' '));
+			if (typeof key === 'function') field.on('change alexa-tip-update', render);
+			render();
+			return tip;
+		},
 		watchLoadErrors: function(loader, info, updateInfo) {
 			const topic = 'alexa-remote/errors-changed';
 			let revision = 0;
@@ -245,6 +193,19 @@
 
 			const getInput = x => $(`#node-config-input-${x}`);
 			const getRow = x => getInput(x).parent();
+			const tip = (field, key) => this._def.editorTip(this, getInput(field), key).appendTo(getRow(field));
+			tip('authMethod');
+			for (const field of ['proxyPort', 'cookieFile', 'refreshInterval', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent']) {
+				tip(field, field);
+			}
+			tip('autoInit', value => 'auto_' + value);
+			const events = getInput('usePushConnection');
+			const activity = getInput('autoQueryActivityOnTrigger');
+			this._def.editorTip(this, events.add(activity), () => {
+				const query = activity.val() === 'on';
+				if (events.val() !== 'on') return query ? 'events_needed' : 'events_off';
+				return query ? 'events_activity' : 'events_on';
+			}).appendTo(activity.parent());
 			
 			let rowmap = {
 				proxy: [ getRow('proxyOwnIp'), getRow('proxyPort'), getRow('cookieFile'), getRow('refreshInterval') ],
