@@ -8,6 +8,7 @@ module.exports = function (RED) {
 		if (!tools.nodeSetup(this, input, true)) return;
 
 		const warn = tools.nodeGetWarnCb(this);
+		const disableRetries = input.disableRetries === true;
 
 		tools.nodeOnInput(this, async (msg, current) => {
 			const send = tools.nodeGetSendCb(this, msg);
@@ -162,7 +163,7 @@ module.exports = function (RED) {
 								continue;
 							}
 
-							const media = await alexa.getMediaPromise(device);
+							const media = await alexa.getRoutineMediaExt(device, disableRetries);
 
 							if (tools.matches(media, { volume: 50 })) {
 								deviceToVolume.set(device, media.volume);
@@ -432,7 +433,7 @@ module.exports = function (RED) {
 									continue;
 								}
 
-								const media = await alexa.getMediaPromise(device);
+								const media = await alexa.getRoutineMediaExt(device, disableRetries);
 
 								if (tools.matches(media, { volume: 50 })) {
 									deviceToVolume.set(device, media.volume);
@@ -520,7 +521,7 @@ module.exports = function (RED) {
 							operationPayload: JSON.stringify(operationPayload),
 						};
 
-						await alexa.validateRoutineNodeExt(native);
+						await alexa.validateRoutineNodeExt(native, disableRetries);
 
 						native['@type'] = 'com.amazon.alexa.behaviors.model.OpaquePayloadOperationNode';
 						return native;
@@ -684,7 +685,7 @@ module.exports = function (RED) {
 			return nativizeNode(evaluated).then(native => {
 				if(!native) { warn('no devices'); return; }
 
-				return alexa.sendSequenceNodeExt(native).then(response => {
+				return alexa.sendSequenceNodeExt(native, disableRetries).then(response => {
 					if(!tools.matches(response, { message: '' })) return response;
 					throw new Error('Request failed');
 				}).then(send);

@@ -4,6 +4,10 @@ Runs an Alexa action, a saved routine or a sequence of steps when a message arri
 
 Select an **Account** and wait for `ready`. With fixed settings, any message works. Try **Speak → Regular** with `Hello World!` in **Text** and one Echo under **Devices**. Connect an **Inject** node, click **Deploy** and trigger **Inject** once.
 
+For time-sensitive announcements, select **Disable automatic retries**. By default, the node retries once if Amazon rate-limits a request or returns HTTP 503. The option skips that retry for this node only, including during sign-in checks, volume lookups and music validation. It does not cancel retries already scheduled.
+
+With this option enabled, use **Catch** to handle non-2xx responses. On HTTP 401, the node first tries to renew the session.
+
 To speak a different string each time, set **Text** to `msg.payload` (type `msg`, property `payload`). Typed fields also support flow and global context, JSONata and environment variables.
 
 Use the list button next to **Devices** to enter a name, a serial number or an array of either. Names are case-insensitive. Use exact serial numbers for similar names.

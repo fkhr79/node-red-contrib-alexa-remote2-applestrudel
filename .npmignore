@@ -1,5 +1,6 @@
 /node_modules
 /nodes/markdown
+/brand/
 /.github/workflows/tests.yml
 /.github/ci.sh
 /.github/package-smoke.cjs

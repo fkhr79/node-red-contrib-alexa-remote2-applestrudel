@@ -5,6 +5,10 @@ Startet bei Nachrichteneingang eine Alexa-Aktion, eine gespeicherte Routine oder
 
 Unter **Account** das Konto auswählen und auf `ready` warten. Bei festen Einstellungen genügt eine beliebige Nachricht. Zum Ausprobieren **Speak → Regular** wählen, unter **Text** `Hallo Welt!` eintragen und unter **Devices** einen Echo auswählen. Einen **Inject**-Node anschließen, **Deploy** wählen und **Inject** einmal auslösen.
 
+Für zeitkritische Ansagen **Disable automatic retries** aktivieren. Wenn Amazon eine Anfrage drosselt oder HTTP 503 zurückgibt, wiederholt der Node die Anfrage standardmäßig einmal. Mit dieser Option entfällt die Wiederholung nur für diesen Node, auch bei der Anmeldeprüfung, beim Abfragen der Lautstärke und beim Prüfen der Musikauswahl. Bereits geplante Wiederholungen bleiben bestehen.
+
+Bei aktivierter Option lassen sich HTTP-Antworten außerhalb des 2xx-Bereichs mit **Catch** abfangen. Bei HTTP 401 versucht der Node zunächst, die Sitzung zu erneuern.
+
 Für wechselnde Ansagen **Text** auf `msg.payload` setzen (Typ `msg`, Feld `payload`) und eine Zeichenkette senden. Felder mit Typauswahl unterstützen auch Flow- und globalen Kontext, JSONata und Umgebungsvariablen.
 
 Über das Listensymbol neben **Devices** lassen sich Echo-Namen oder Seriennummern einzeln oder als Array angeben. Bei Namen spielt die Groß- und Kleinschreibung keine Rolle. Für ähnliche Namen die exakte Seriennummer verwenden.

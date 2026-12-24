@@ -1,17 +1,39 @@
-# node-red-contrib-alexa-remote2-applestrudel
+<p align="center">
+  <picture>
+    <source type="image/svg+xml" srcset="./brand/wordmark/applestrudel-auto.svg">
+    <img alt="Applestrudel" width="384" src="https://raw.githubusercontent.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/09be26c780fcb9f87f29a186b8e3840200066daf/brand/wordmark/applestrudel-on-light-960.png">
+  </picture>
+</p>
 
-[![npm](https://img.shields.io/npm/v/node-red-contrib-alexa-remote2-applestrudel.svg)](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel) [![downloads](https://img.shields.io/npm/dt/node-red-contrib-alexa-remote2-applestrudel.svg)](https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel)
+<h1 align="center">node-red-contrib-alexa-remote2-applestrudel</h1>
 
-A collection of Node-RED nodes for interacting with the Alexa API. Control and query your Echo devices, emulate routine behaviour, manage smart home devices, work with lists, and much more — all from your Node-RED flows.
+<p align="center">
+  <strong>Alexa nodes for Node-RED</strong><br>
+  Control Echo devices, run routines and trigger flows with Alexa events.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel"><img alt="npm version" src="https://img.shields.io/npm/v/node-red-contrib-alexa-remote2-applestrudel.svg"></a>
+  <a href="https://www.npmjs.com/package/node-red-contrib-alexa-remote2-applestrudel"><img alt="Total npm downloads" src="https://img.shields.io/npm/dt/node-red-contrib-alexa-remote2-applestrudel.svg"></a>
+</p>
+
+<p align="center">
+  <a href="#installation"><strong>Install</strong></a>&nbsp;·
+  <a href="#setup">Setup</a>&nbsp;·
+  <a href="examples.md">Examples</a>&nbsp;·
+  <a href="#troubleshooting">Help</a>
+</p>
+
+<details>
+<summary>More guides and project links</summary>
+
+- **Get started:** [Requirements](#requirements) · [Migration](#migration-from-older-packages) · [Sign-in methods](#choose-a-sign-in-method)
+- **Reference:** [Available nodes](#available-nodes) · [Tips](#tips) · [Node-RED logs](#where-to-find-the-node-red-log) · [Support wiki](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki)
+- **Project:** [Changelog](CHANGELOG.md) · [Brand kit](brand/README.md) · [Before opening an issue](#before-opening-an-issue) · [Issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues)
+
+</details>
 
 > Forked from [cakebake/node-red-contrib-alexa-remote-cakebaked](https://github.com/cakebake/node-red-contrib-alexa-remote-cakebaked), originally forked from [586837r/node-red-contrib-alexa-remote2](https://github.com/586837r/node-red-contrib-alexa-remote2).
-
-- [Sign-in methods](#choose-a-sign-in-method) · [Installation](#installation) · [Migration](#migration-from-older-packages) · [Setup](#setup)
-- [Troubleshooting](#troubleshooting) · [Node-RED logs](#where-to-find-the-node-red-log) · [Before opening an issue](#before-opening-an-issue) · [Tips](#tips)
-- [Changelog](CHANGELOG.md)
-- [Examples](examples.md)
-- [Issues](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues)
-- [Support wiki](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/wiki)
 
 ### Project Maintenance
 
@@ -210,6 +232,17 @@ Check the account and wait for `ready`. For speakers, try **Alexa Echo** or **Sp
 - **Action:** the command and settings count too. For one light, **On → Off → On** can repeat the first **On**.
 
 Wait **more than five minutes** after the last matching request that passed this check on the same account. The next one should pass. **Get** and unrelated commands aren’t covered. Amazon can set separate limits.
+
+</details>
+
+<details>
+<summary>Why does Alexa sometimes announce “door open” after “door closed”?</summary>
+
+**Why this happens:** By default, **Alexa Routine** retries a request once if Amazon rate-limits it or returns HTTP 503. A newer alert can play while the older one is waiting for its retry.
+
+**Prefer a missed alert to an outdated one?** Open the **Alexa Routine** node that sends the alert, select **Disable automatic retries**, then click **Done** and **Deploy**. Other nodes using the same account keep their own settings.
+
+Use a **Catch** node to handle failed requests. The setting prevents new retries of this kind. It doesn’t cancel retries that are already scheduled.
 
 </details>
 
