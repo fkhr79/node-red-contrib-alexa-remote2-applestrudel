@@ -140,7 +140,7 @@ Enter both **Service Host** and **Page** without `https://`. Where multiple valu
 
 ¹ These service hosts were identified in the Alexa Android app and confirmed to be reachable via HTTPS. Their functionality with authenticated Applestrudel accounts has not yet been verified. Language codes are suggestions, not mandatory settings.
 
-The default settings are `pitangui.amazon.com`, `amazon.com` and `en-US`. If your existing configuration works, there is no need to change it.
+New Alexa Account nodes are preconfigured with US settings, regardless of your location. Choose the settings that match the Amazon marketplace linked to your Alexa account. If your existing configuration works, there is no need to change it.
 
 **Automatic server selection**
 
