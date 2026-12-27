@@ -12,6 +12,7 @@ Each message triggers the selected **Option**. A simple Inject is enough for mos
 - **Initialise**, **Fresh Authentication** and **Refresh Cookie** can return private sign-in data in `msg.payload`. Leave the output disconnected unless needed. Never send it to Debug or a log.
 - **Update Cached State** and **Reset** send a message with `msg.payload` set to `undefined`, not the original payload or a list of devices.
 - **Interval Info** returns `msg.payload.message` plus `start` and `end` (Unix time in milliseconds) and `interval` (duration in milliseconds). These are calculated values, not proof of an active timer.
+- **Regional Diagnostics** returns a fresh `msg.payload` with the account settings (`configured`), observed servers (`detected`) and results (`verification`). No input fields are forwarded.
 - **Push Diagnostics** returns a new `msg.payload` with the status and available measurements, without input fields, message content or device IDs. Use a separate Alexa Init node for this option and connect only its output to Debug.
 
 ### Details
@@ -22,6 +23,14 @@ Each message triggers the selected **Option**. A simple Inject is enough for mos
 - **Update Cached State** requires `ready`. It reloads data such as devices, notifications and routines without a new sign-in. On success the original refresh schedule resumes. To read devices, use Alexa Echo → Get → Device.
 - **Reset** stops the session, event subscriptions and automatic refresh for all nodes using the account. It does not delete the Proxy file. Use **Initialise** to reconnect.
 - **Interval Info** only reports timing. Use it while a refresh is scheduled, not to check account health.
+
+#### Regional Diagnostics
+
+Connect a separate Alexa Init node to Debug and inject a timestamp. This reads existing observations only. It never signs in, reconnects or sends a request.
+
+- Compare `configured` with `detected.amazonPage` from the sign-in data and `detected.websiteApiHost` from Amazon's server assignment. Only a successful HTTP response with a device list confirms `detected.serviceHost`.
+- With **Events** on, HTTP 200 confirms `detected.pushHost`. A decoded command on that stream confirms event delivery. Compare `verification.volumeEvents` before and after changing an Echo's volume. This account-wide count restarts on each new stream.
+- `verification.deviceQuery`, `pushConnection` and `pushEvents` report separate results. `unseen` is not a failure. `disabled` means **Events** is off. Missing values are `null`; unrecognized settings and hosts appear as `other`.
 
 #### Push Diagnostics
 
