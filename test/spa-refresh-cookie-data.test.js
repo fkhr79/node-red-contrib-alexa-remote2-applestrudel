@@ -143,6 +143,14 @@ async function main() {
 		};
 		const runtimeAlexa = new AlexaRemoteExt(runtimeOptions);
 		runtimeAlexa.cookieData = runtimeCookieData;
+		// Simulate the native refresh failure before the SPA fallback, even when running locally.
+		let triedRuntimeRegistration = false;
+		runtimeAlexa.alexaCookie = {
+			refreshAlexaCookie(options, callback) {
+				triedRuntimeRegistration = options.formerRegistrationData?.refreshToken === runtimeCookieData.refreshToken;
+				callback(new Error('token refresh failed'));
+			},
+		};
 		const runtimeEvents = [];
 		runtimeAlexa.on('cookie', (cookie, csrf, macDms) => {
 			runtimeEvents.push({ cookie, csrf, macDms });
@@ -163,6 +171,7 @@ async function main() {
 
 		await runtimeAlexa.refreshAlexaCookies();
 
+		assert.ok(triedRuntimeRegistration, 'the native refresh should use the runtime registration');
 		assert.deepStrictEqual(runtimeEvents, [{
 			cookie: 'csrf=runtime-csrf; session-id=runtime-session',
 			csrf: 'runtime-csrf',
