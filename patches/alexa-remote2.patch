@@ -1,0 +1,656 @@
+diff --git a/node_modules/alexa-remote2/build/cjs/alexa-remote.js b/node_modules/alexa-remote2/build/cjs/alexa-remote.js
+index 6f4cf22..33390cb 100644
+--- a/node_modules/alexa-remote2/build/cjs/alexa-remote.js
++++ b/node_modules/alexa-remote2/build/cjs/alexa-remote.js
+@@ -1,4 +1,68 @@
+ "use strict";
++// AS246-AUTH: temporary on Test Dev, limited to push-enabled clients.
++const auth246 = (() => {
++    const { getCallSites } = require('node:util');
++    const clients = new WeakMap(), checks = new WeakMap(), operations = new WeakSet();
++    let nextClient = 0, nextOp = 0, seq = 0;
++    function route(path) {
++        if (typeof path !== 'string') return 'other';
++        const p = path.split('?', 1)[0];
++        if (p === '/api/customer-status') return 'customer';
++        if (p.includes('/alexashoppinglists/api/')) return 'list';
++        if (p.includes('/alexa-privacy/apd/')) return 'history';
++        if (p.startsWith('/api/devices')) return 'devices';
++        if (p.startsWith('/api/notifications')) return 'notifications';
++        if (p.startsWith('/api/behaviors')) return 'routine';
++        return 'other';
++    }
++    function caller(fallback, op) {
++        // Never emit paths, stack frames, or dynamic function names.
++        try {
++            const frames = getCallSites(14);
++            const names = frames.map(site => site.functionName);
++            const gate = names.indexOf('httpsGet');
++            if (gate >= 0) {
++                // Only line numbers in the two known modules, never a stack or file name.
++                for (const site of frames.slice(gate + 1)) {
++                    if (site.functionName === 'request' || site.functionName === 'httpsGetPromise') continue;
++                    if (site.scriptName === __filename) op.module = 'remote';
++                    else if (site.scriptName?.endsWith('/lib/alexa-remote-ext.js')) op.module = 'extension';
++                    else continue;
++                    if (Number.isInteger(site.lineNumber)) op.site = site.lineNumber;
++                    break;
++                }
++            }
++            if (names.includes('getAuthApiBearerToken')) return 'bearer-refresh';
++            if (names.includes('_routineRequestWithoutRetries')) return 'routine';
++            if (names.includes('getPushedActivities')) return 'auto-history';
++            if (names.includes('checkAuthenticationExt')) return names.includes('initExt') ? 'post-init' : 'explicit';
++            if (names.includes('httpsGetAuthApi')) return 'bearer';
++            if (names.includes('getListsV2')) return 'list-read';
++            if (names.includes('getCustomerHistoryRecords')) return 'history-read';
++        } catch { /* Optional classification only. */ }
++        return fallback;
++    }
++    function open(remote, origin, path) {
++        if (remote._options?.usePushConnection !== true) return null;
++        if (!clients.has(remote)) clients.set(remote, ++nextClient);
++        const op = { client: clients.get(remote), op: ++nextOp, route: route(path) };
++        op.origin = origin === 'gate' || origin === 'direct' ? caller(origin, op) : origin;
++        operations.add(op);
++        return op;
++    }
++    function mark(op, step, details) {
++        if (!operations.has(op)) return;
++        try {
++            console.info('[AS246-AUTH] ' + JSON.stringify({ seq: ++seq, at: Date.now(),
++                monoMs: Math.trunc(process.uptime() * 1000), ...op, step, ...details }));
++        } catch { /* A logging failure must never change the request. */ }
++    }
++    function age(remote) { return Number.isFinite(remote.lastAuthCheck) ? Date.now() - remote.lastAuthCheck : null; }
++    function tag(op, callback) { if (op) checks.set(callback, op); return callback; }
++    function check(remote, cb) { return checks.get(cb) || open(remote, 'direct', '/api/customer-status'); }
++    try { console.info('[AS246-AUTH] ready v1'); } catch { /* No effect on loading. */ }
++    return { open, mark, age, tag, check };
++})();
+ var __importDefault = (this && this.__importDefault) || function (mod) {
+     return (mod && mod.__esModule) ? mod : { "default": mod };
+ };
+@@ -384,6 +448,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         else {
+             initialCookie = cookie;
+         }
++        const initTrace = auth246.open(this, 'init', '/api/customer-status');
++        auth246.mark(initTrace, 'init.begin');
+         this._options.logger?.(`Alexa-Remote: Use as User-Agent: ${this._options.userAgent}`);
+         this._options.logger?.(`Alexa-Remote: Use as API User-Agent Postfix: ${this._options.apiUserAgentPostfix}`);
+         this._options.logger?.(`Alexa-Remote: Use as Login-Amazon-URL: ${this._options.amazonPage}`);
+@@ -460,14 +526,17 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             }
+             if (err) {
+                 this._options.logger?.('Alexa-Remote: Error from retrieving cookies');
++                auth246.mark(initTrace, 'init.failed');
+                 return callback?.(err);
+             }
+             if (!this.csrf) {
++                auth246.mark(initTrace, 'init.incomplete');
+                 return callback?.(new Error('no csrf found'));
+             }
+-            this.checkAuthentication((authenticated, err) => {
++            this.checkAuthentication(auth246.tag(initTrace, (authenticated, err) => {
+                 // null means that the state could not be determined (e.g. network error)
+                 if (err && authenticated === null) {
++                    auth246.mark(initTrace, 'init.unknown');
+                     return callback?.(new Error(`Error while checking Authentication: ${err}`));
+                 }
+                 this._options.logger?.(`Alexa-Remote: Authentication checked: ${authenticated}`);
+@@ -476,6 +545,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     !this.macDms && this._options.logger?.('Alexa-Remote: JWT missing, forcing a refresh ...');
+                     this._options.logger?.('Alexa-Remote: Cookie was set, but authentication invalid');
+                     if (cookieJustCreated) {
++                        auth246.mark(initTrace, 'init.no-registration');
+                         return callback?.(new Error('Login returned no macDms'));
+                     }
+                     delete this._options.csrf;
+@@ -483,12 +553,15 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     delete this._options.macDms;
+                     if (refreshAttempted || !this._options.formerRegistrationData) {
+                         this.cookie = null;
++                        auth246.mark(initTrace, 'init.retry-cookie');
+                         return getCookie(continueWithCookie);
+                     }
+                     delete this._options.cookie;
++                    auth246.mark(initTrace, 'init.retry');
+                     return this.init(this._options, callback, refreshCallback);
+                 }
+                 this.lastAuthCheck = new Date().getTime();
++                auth246.mark(initTrace, 'clock.updated');
+                 if (this.cookieRefreshTimeout) {
+                     clearTimeout(this.cookieRefreshTimeout);
+                     this.cookieRefreshTimeout = null;
+@@ -502,6 +575,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     }, this._options.cookieRefreshInterval);
+                 }
+                 this.getEndpoints((err, endpoints) => {
++                    // AS246: observe even incomplete discovery, before the existing website check.
++                    try { this._options?.as246Server?.discovery?.(err ? null : endpoints); } catch { /* diagnostic only */ }
+                     if (!err && endpoints && endpoints.websiteApiUrl) {
+                         this.endpoints = endpoints;
+                         this.baseUrl = endpoints.websiteApiUrl.replace(/^https?:\/\//, '');
+@@ -512,12 +587,14 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     }
+                     this.prepare(() => {
+                         if (this._options.useWsMqtt || this._options.usePushConnection) {
++                            auth246.mark(initTrace, 'init.push');
+                             this.initPushConnection();
+                         }
++                        auth246.mark(initTrace, 'init.callback');
+                         callback?.();
+                     });
+                 });
+-            });
++            }));
+         };
+         getCookie(continueWithCookie);
+     }
+@@ -849,8 +926,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             destinationUserId: destinationUserId,
+             activityTimestamp: Date.now(),
+         });
++        const activityTrace = auth246.open(this, 'push');
++        auth246.mark(activityTrace, 'activity.scheduled');
+         this.activityUpdateTimeout = setTimeout(() => {
+             this.activityUpdateTimeout = null;
++            auth246.mark(activityTrace, 'activity.fired');
+             this.getPushedActivities();
+         }, 4000);
+     }
+@@ -865,18 +945,23 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             this.alexahttp2Push.disconnect();
+             this.alexahttp2Push = null;
+         }
++        const pushTrace = auth246.open(this, 'push');
++        auth246.mark(pushTrace, 'push.start');
+         this.alexahttp2Push = new alexa_http2push_js_1.default(this._options, (callback, force) => {
+             this._options.logger?.(`Alexa-Remote: Update access token${force ? ' (forced)' : ''} ...`);
+             this.updateApiBearerToken(err => callback(err, this.authApiBearerToken), force);
+         });
+         this._options.logger?.('Alexa-Remote: Initialize HTTP2 Push Connection');
+         this.alexahttp2Push.on('disconnect', (retries, msg) => {
++            auth246.mark(pushTrace, 'push.disconnect');
+             this.emit('ws-disconnect', retries, msg);
+         });
+         this.alexahttp2Push.on('error', error => {
++            auth246.mark(pushTrace, 'push.error');
+             this.emit('ws-error', error);
+         });
+         this.alexahttp2Push.on('connect', () => {
++            auth246.mark(pushTrace, 'push.connected');
+             this.emit('ws-connect');
+         });
+         this.alexahttp2Push.on('unexpected-response', (msg) => {
+@@ -884,6 +969,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             this.emit('ws-unknown-message', msg);
+         });
+         this.alexahttp2Push.on('command', (command, payload) => {
++            auth246.mark(pushTrace, command === 'PUSH_VOLUME_CHANGE' ? 'push.volume' : 'push.command');
+             this.emit('command', { command: command, payload: payload });
+             // Convert the push commands into own events with a flat payload
+             switch (command) {
+@@ -1607,38 +1693,50 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         }
+         const _path = path;
+         const _callback = callback;
+-        if (noCheck || new Date().getTime() - (this.lastAuthCheck || 0) < 1800000) {
++        const ageMs = noCheck ? null : new Date().getTime() - (this.lastAuthCheck || 0);
++        if (noCheck || ageMs < 1800000) {
++            const trace = auth246.open(this, 'gate', _path);
++            auth246.mark(trace, noCheck ? 'gate.bypass' : 'gate.fresh', {ageMs: noCheck ? auth246.age(this) : ageMs});
+             this._options.logger?.(`Alexa-Remote: No authentication check needed (time elapsed ${new Date().getTime() - (this.lastAuthCheck || 0)})`);
+-            return this.httpsGetCall(_path, _callback, flags);
++            // Only the explicit status probe needs HTTP details when the check is skipped.
++            return this.httpsGetCall(_path, _callback, flags, _path === '/api/customer-status' ? trace : null);
+         }
+-        this.checkAuthentication((authenticated, err) => {
++        const trace = auth246.open(this, 'gate', _path);
++        auth246.mark(trace, 'gate.due', {ageMs, noPrevious: !this.lastAuthCheck});
++        this.checkAuthentication(auth246.tag(trace, (authenticated, err) => {
+             if (authenticated) {
+                 this._options.logger?.('Alexa-Remote: Authentication check successfull');
+                 this.lastAuthCheck = new Date().getTime();
+-                return this.httpsGetCall(_path, _callback, flags);
++                auth246.mark(trace, 'clock.updated');
++                return this.httpsGetCall(_path, _callback, flags, trace);
+             }
+             else if (err && authenticated === null) {
+                 // null means that the state could not be determined (e.g. network error)
+                 this._options.logger?.(`Alexa-Remote: Authentication check returned error: ${err}. Still try request`);
+-                return this.httpsGetCall(_path, _callback, flags);
++                auth246.mark(trace, 'gate.continue-unknown');
++                return this.httpsGetCall(_path, _callback, flags, trace);
+             }
+             this._options.logger?.('Alexa-Remote: Authentication check Error, try re-init');
++            auth246.mark(trace, 'renew.begin');
+             delete this._options.csrf;
+             delete this._options.cookie;
+             let requestFinished = false;
+             this.init(this._options, err => {
+                 // A login reports an error with the login URL first and its result later
+                 if (requestFinished) {
++                    auth246.mark(trace, 'renew.ignored');
+                     return;
+                 }
+                 requestFinished = true;
+                 if (err) {
+                     this._options.logger?.('Alexa-Remote: Authentication check Error and renew unsuccessful. STOP');
++                    auth246.mark(trace, 'renew.failed');
+                     return _callback?.(new Error('Cookie invalid, Renew unsuccessful'));
+                 }
++                auth246.mark(trace, 'renew.resume');
+                 return this.httpsGet(_path, _callback, flags);
+             }, this.cookieRefreshCallback);
+-        });
++        }));
+     }
+     /**
+      * Executes the HTTPS request without authentication check. Handles gzip/deflate encoded responses,
+@@ -1652,8 +1750,10 @@ class AlexaRemote extends node_events_1.EventEmitter {
+      * @param callback called with (error, result)
+      * @param flags request options (method, data, headers, timeout, ...)
+      */
+-    httpsGetCall(path, callback, flags = {}) {
++    httpsGetCall(path, callback, flags = {}, trace = null) {
+         // Evaluates the (decompressed) response and calls the callback exactly once (or retries the request)
++        const customer = path === '/api/customer-status';
++        const http = (step, flags) => auth246.mark(trace, step, {customer, ...flags});
+         const handleResponse = (err, res, body) => {
+             if (flags.failOnHttpError) {
+                 const statusCode = res.statusCode ?? 0;
+@@ -1665,6 +1765,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     if (retryAfter !== undefined) {
+                         failure.retryAfter = retryAfter;
+                     }
++                    http('http.strict-error');
+                     return callback(failure, null);
+                 }
+                 if (err) {
+@@ -1673,22 +1774,26 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             }
+             if (!err && typeof res.statusCode === 'number' && res.statusCode === 401) {
+                 this._options.logger?.('Alexa-Remote: Response: 401 Unauthorized');
++                http('http.unauthorized');
+                 return callback(new Error('401 Unauthorized'), null);
+             }
+             // Service temporarily unavailable: retry once after a random delay
+             if (!err && typeof res.statusCode === 'number' && res.statusCode === 503 && !flags.isRetry) {
+                 this._options.logger?.('Alexa-Remote: Response: 503 ... Retrying once');
++                http('http.retry-503');
+                 flags.isRetry = true;
+-                return setTimeout(() => this.httpsGetCall(path, callback, flags), Math.floor(Math.random() * 500) + 500);
++                return setTimeout(() => this.httpsGetCall(path, callback, flags, trace), Math.floor(Math.random() * 500) + 500);
+             }
+             if (err || !body) {
+                 // Method 'DELETE' may return HTTP STATUS 200 without body
+                 this._options.logger?.(`Alexa-Remote: Response: No body (code=${res?.statusCode})`);
++                http(err ? 'http.decode-error' : 'http.empty');
+                 return typeof res.statusCode === 'number' && res.statusCode >= 200 && res.statusCode < 300
+                     ? callback(null, { success: true })
+                     : callback(new Error('no body'), null);
+             }
+             if (flags?.handleAsText) {
++                http('http.text');
+                 return callback(null, body);
+             }
+             let ret;
+@@ -1698,6 +1803,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+             catch {
+                 if (typeof res.statusCode === 'number' && res.statusCode >= 500 && res.statusCode < 510) {
+                     this._options.logger?.(`Alexa-Remote: Response: Status: ${res.statusCode}`);
++                    http('http.server-error');
+                     callback(new Error('no body'), null);
+                     callback = null;
+                     return;
+@@ -1713,9 +1819,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                         delay += 20000 + Math.floor(Math.random() * 30000);
+                     }
+                     this._options.logger?.(`Alexa-Remote: rate exceeded response ... Retrying once in ${delay}ms`);
++                    http('http.retry-throttle', {delayMs: delay});
+                     flags.isRetry = true;
+-                    return setTimeout(() => this.httpsGetCall(path, callback, flags), delay);
++                    return setTimeout(() => this.httpsGetCall(path, callback, flags, trace), delay);
+                 }
++                http('http.invalid-json');
+                 callback?.(new Error('no JSON'), body);
+                 callback = null;
+                 return;
+@@ -1734,9 +1842,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+                     delay += 20000 + Math.floor(Math.random() * 30000);
+                 }
+                 this._options.logger?.(`Alexa-Remote: rate exceeded response ... Retrying once in ${delay}ms`);
++                http('http.retry-throttle', {delayMs: delay});
+                 flags.isRetry = true;
+-                return setTimeout(() => this.httpsGetCall(path, callback, flags), delay);
++                return setTimeout(() => this.httpsGetCall(path, callback, flags, trace), delay);
+             }
++            http('http.json', {truthy: !!ret});
+             callback(null, ret);
+             callback = null;
+         };
+@@ -1805,13 +1915,20 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         let req;
+         let responseReceived = false;
+         try {
++            http('http.request', {retry: !!flags.isRetry, strict: !!flags.failOnHttpError, get: options.method === 'GET'});
+             req = node_https_1.default.request(options, res => {
++                if (typeof this._options?.as246Server === 'function') {
++                    const role = options.path === '/auth/token' ? 'token' : options.path === '/api/endpoints' ? 'discovery' : 'service';
++                    this._options.as246Server(role, options.host, res.socket, res.statusCode, options.method || 'GET', role);
++                }
++                http('http.headers', {status: Number.isInteger(res.statusCode) ? res.statusCode : null, setCookie: !!res.headers?.['set-cookie']});
+                 const chunks = new Array();
+                 res.on('data', chunk => {
+                     chunks.push(chunk);
+                 });
+                 res.on('end', () => {
+                     responseReceived = true;
++                    http('http.end');
+                     if (typeof callback === 'function') {
+                         const resBuffer = Buffer.concat(chunks);
+                         const encoding = res.headers['content-encoding'];
+@@ -1850,6 +1967,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         catch (err) {
+             this._options.logger?.(`Alexa-Remote: Response: Exception: ${err}`);
+             if (typeof callback === 'function' /* && callback.length >= 2*/) {
++                http('http.exception');
+                 callback(err, null);
+                 callback = null;
+             }
+@@ -1858,6 +1976,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         req.on('error', e => {
+             this._options.logger?.(`Alexa-Remote: Response: Error: ${e}`);
+             if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
++                http('http.error');
+                 callback(e, null);
+                 callback = null;
+             }
+@@ -1865,6 +1984,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         req.on('timeout', () => {
+             if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
+                 this._options.logger?.('Alexa-Remote: Response: Timeout');
++                http('http.timeout');
+                 callback(new Error('Timeout'), null);
+                 callback = null;
+             }
+@@ -1872,6 +1992,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         req.on('close', () => {
+             if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
+                 this._options.logger?.('Alexa-Remote: Response: Closed');
++                http('http.closed');
+                 callback(new Error('Connection Closed'), null);
+                 callback = null;
+             }
+@@ -1879,6 +2000,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+         if (flags?.data) {
+             req.write(flags.data);
+         }
++        http('http.submit');
+         req.end();
+     }
+     /// Public
+@@ -1890,18 +2012,24 @@ class AlexaRemote extends node_events_1.EventEmitter {
+      */
+     checkAuthentication(callback) {
+         // If we don't have a cookie assigned, we can't be authenticated
++        const trace = auth246.check(this, callback);
++        auth246.mark(trace, 'check.start', {ageMs: auth246.age(this)});
+         if (this.cookie && this.csrf) {
+             this.httpsGetCall('/api/customer-status', (err, res) => {
+                 if (!err && res) {
++                    auth246.mark(trace, 'check.valid');
+                     return callback(true, null);
+                 }
+                 if (err && !err.message.includes('401')) {
++                    auth246.mark(trace, 'check.unknown');
+                     return callback(null, err);
+                 }
++                auth246.mark(trace, 'check.rejected');
+                 callback(false, err);
+-            });
++            }, undefined, trace);
+         }
+         else {
++            auth246.mark(trace, 'check.missing');
+             callback(false, null);
+         }
+     }
+diff --git a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
+index 0a648f0..439d7e1 100644
+--- a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
++++ b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
+@@ -48,6 +48,40 @@ function findJsonEnd(buffer, start) {
+     }
+     return -1;
+ }
++// AS246-H2: temporary Test Dev instrumentation. Only fixed labels and numeric/boolean metadata.
++const as246Latest = new WeakMap();
++const as246Run = Date.now();
++let as246Attempt = 0;
++let as246Seq = 0;
++function as246Start(push) {
++    const id = `${as246Run}/${++as246Attempt}`;
++    function log(event, fields = {}) {
++        try {
++            console.info('[AS246-H2] ' + JSON.stringify({ at: Date.now(), seq: ++as246Seq, id, event, ...fields }));
++        } catch { /* Logging must not affect the connection. */ }
++    }
++    const retry = as246Latest.has(push);
++    as246Latest.set(push, log);
++    log('attempt', { retry });
++    return log;
++}
++function as246WatchSession(session, log) {
++    try {
++        session.on('goaway', (errorCode, lastStreamID) => log('GOAWAY', { errorCode, lastStreamID }));
++        session.once('close', () => log('session.close'));
++        session.socket?.once('close', hadError => log('socket.close', {
++            hadError: typeof hadError === 'boolean' ? hadError : null,
++        }));
++    } catch { log('session.observe.failed'); }
++}
++function as246WatchStream(stream, log) {
++    try {
++        log('stream.open', { streamID: stream.id ?? null });
++        stream.once('aborted', () => log('stream.aborted'));
++        stream.once('close', () => log('stream.close', { rstCode: stream.rstCode ?? null }));
++    } catch { log('stream.observe.failed'); }
++}
++try { console.info('[AS246-H2] ready v1'); } catch { /* No effect on loading. */ }
+ class AlexaHttp2Push extends node_events_1.EventEmitter {
+     _options;
+     /** True after disconnect() was called: no reconnects anymore */
+@@ -99,6 +133,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+      * and `unexpected-response` (message).
+      */
+     connect() {
++        const trace = as246Start(this);
++        let block = 0;
+         this.update_access_token((err, token) => {
+             if (this.stop) {
+                 // The push was disconnected while the token request was in
+@@ -145,12 +181,25 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                 'accept-encoding': 'gzip',
+                 'user-agent': 'okhttp/4.3.2-SNAPSHOT',
+             };
++            // AS246: attach observations to this attempt's existing socket, not to a later retry.
++            let observed, sessionPeer;
++            const diagnostic = this._options.as246Server;
++            const capture = session => {
++                try { return diagnostic?.capture?.(session?.socket); }
++                catch { return undefined; }
++            };
++            const fromPeer = (peer, dispatch) => diagnostic?.withPeer ? diagnostic.withPeer(peer, dispatch) : dispatch();
++            const observe = (role, status, peer) => {
++                try { diagnostic?.(role, host, peer, status); }
++                catch { /* a closed session may no longer expose a socket */ }
++            };
+             let closed = false;
+             const onHttp2Close = (code, reason, immediateReconnect) => {
+                 if (closed) {
+                     return;
+                 }
+                 closed = true;
++                observe('closed', undefined, sessionPeer || capture(observed));
+                 this.closeConnection();
+                 this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Close: ${code}: ${reason}`);
+                 if (this.stop) {
+@@ -176,7 +225,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                     this.emit('disconnect', true, `Retry Connection in ${retryDelay}s`);
+                 }
+             };
+-            const onPingResponse = (err, resetErrorCount) => {
++            const pingReply = resetErrorCount => {
++                const peer = capture(this.client);
++                return err => onPingResponse(err, resetErrorCount, peer);
++            };
++            const onPingResponse = (err, resetErrorCount, peer) => {
+                 if (err) {
+                     return;
+                 } // the close event or a timeout ends the connection
+@@ -184,6 +237,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                     clearTimeout(this.pongTimeout);
+                     this.pongTimeout = null;
+                 }
++                observe('pong', undefined, peer);
+                 this.connectionActive = true;
+                 if (resetErrorCount) {
+                     this.errorRetryCounter = 0;
+@@ -192,7 +246,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                     clearTimeout(this.initTimeout);
+                     this.initTimeout = null;
+                     this._options.logger?.('Alexa-Remote HTTP2-PUSH: Initialization completed');
+-                    this.emit('connect');
++                    fromPeer(peer, () => this.emit('connect'));
+                 }
+             };
+             if (err) {
+@@ -201,11 +255,15 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+             }
+             try {
+                 this.client = node_http2_1.default.connect(`https://${host}`, () => {
++                    sessionPeer = capture(observed);
++                    observe('session', undefined, sessionPeer);
++                    trace('session.open');
+                     if (!this.client) {
+                         return;
+                     }
+                     try {
+                         this.stream = this.client.request(http2Options);
++                        as246WatchStream(this.stream, trace);
+                     }
+                     catch (error) {
+                         this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Request ${error.message}`);
+@@ -214,7 +272,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                         }
+                         return;
+                     }
+-                    this.stream.on('response', headers => {
++                    const streamPeer = capture(this.client);
++                    const stream = this.stream;
++                    stream.on('response', headers => {
++                        observe('stream', headers[':status'], streamPeer);
++                        trace('response', { status: Number.isInteger(headers[':status']) ? headers[':status'] : null });
+                         if (headers[':status'] === 403) {
+                             this._options.logger?.('Alexa-Remote HTTP2-PUSH: Error 403 .... refresh token');
+                             this.update_access_token(() => {
+@@ -224,13 +286,19 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                         else if (headers[':status'] !== 200) {
+                             onHttp2Close(headers[':status']);
+                         }
++                        else if (!closed && !this.stop && this.client === observed && this.stream === stream &&
++                            !stream.destroyed && !stream.closed && !stream.readableEnded) {
++                            this._options.as246E?.after200(this);
++                        }
+                     });
+                     let initialized = false;
+                     let buffer = Buffer.alloc(0);
+                     this.stream.on('data', (chunk) => {
++                        trace('data', { block: ++block, bytes: chunk.length });
+                         if (!initialized && chunk.toString('latin1', 0, 6) === '------') {
+                             initialized = true;
+-                            this.client?.ping(err => onPingResponse(err, false));
++                            trace('boundary');
++                            this.client?.ping(pingReply(false));
+                             this.pingPongInterval = setInterval(() => {
+                                 if (!this.stream || !this.client) {
+                                     return;
+@@ -241,7 +309,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                                     onHttp2Close('Timeout', 'No Pong received after 30s');
+                                 }, 30000);
+                                 try {
+-                                    this.client.ping(err => onPingResponse(err, true));
++                                    this.client.ping(pingReply(true));
+                                 }
+                                 catch (error) {
+                                     this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Ping ${error.message}`);
+@@ -261,7 +329,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                             }
+                             const message = buffer.toString('utf8', start, end);
+                             buffer = buffer.subarray(end);
+-                            this.handleMessage(message);
++                            fromPeer(streamPeer, () => this.handleMessage(message));
+                         }
+                         buffer = Buffer.alloc(0);
+                     });
+@@ -274,6 +342,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                         onHttp2Close(error.code, error.message);
+                     });
+                 });
++                as246WatchSession(this.client, trace);
++                observed = this.client;
+                 this.client.on('close', () => onHttp2Close());
+                 this.client.on('error', (error) => {
+                     this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Client-Error: ${error}`);
+@@ -321,6 +391,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+     }
+     /** Emits a `command` event for each `directive.payload.renderingUpdates[].resourceMetadata` of a push message. */
+     handleMessage(message) {
++        const trace = as246Latest.get(this);
+         let data;
+         try {
+             data = JSON.parse(message);
+@@ -329,6 +400,16 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+             this.emitSafely('unexpected-response', `Could not parse json: ${message}: ${err.message}`);
+             return;
+         }
++        // AS246: classify only. Never apply a gateway instruction or forward the message.
++        try {
++            const { header, payload } = data?.directive || {};
++            if (header?.namespace === 'Alexa.ApiGateway' && header.name === 'SetGateway')
++                this._options.as246Server?.event?.('SetGateway', payload?.gateway);
++            else if (header?.namespace === 'System' && header.name === 'SetEndpoint')
++                this._options.as246Server?.event?.('SetEndpoint', payload?.endpoint);
++            else if (!Array.isArray(payload?.renderingUpdates))
++                this._options.as246Server?.event?.('other-directive', null);
++        } catch { /* no effect on message processing */ }
+         const renderingUpdates = data?.directive?.payload?.renderingUpdates;
+         if (!Array.isArray(renderingUpdates)) {
+             this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Unexpected Response: Could not find renderingUpdates in json: ${message}`);
+@@ -352,6 +433,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+             }
+             this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Command ${command}: ${JSON.stringify(payload, null, 4)}`);
+             this.errorRetryCounter = 0;
++            trace?.('command');
+             this.emitSafely('command', command, payload);
+         });
+     }
+@@ -359,6 +441,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+      * Closes the push connection and stops all reconnect attempts.
+      */
+     disconnect() {
++        as246Latest.get(this)?.('disconnect', { hasSession: !!this.client, hasStream: !!this.stream });
+         if (this.reconnectTimeout) {
+             clearTimeout(this.reconnectTimeout);
+             this.reconnectTimeout = null;
+@@ -379,6 +462,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+         this.pongTimeout = null;
+         this.connectionActive = false;
+         const { client, stream } = this;
++        if (client || stream) as246Latest.get(this)?.('local.destroy', { hasSession: !!client, hasStream: !!stream });
+         this.client = null;
+         this.stream = null;
+         stream?.destroy();

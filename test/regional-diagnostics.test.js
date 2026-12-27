@@ -43,6 +43,15 @@ function connectedAccount() {
 	});
 }
 
+test('regional: keep the original request trace when observing a device query', t => {
+	const { alexa } = connectedAccount();
+	const send = t.mock.method(require('alexa-remote2').prototype, 'httpsGetCall', () => {});
+	const trace = {};
+	alexa.httpsGetCall('/api/devices-v2/device', () => {}, {}, trace);
+	assert.equal(send.mock.callCount(), 1);
+	assert.equal(send.mock.calls[0].arguments[3], trace);
+});
+
 test('regional: read without signing in or forwarding arbitrary settings, even with Events off', async t => {
 	const owner = Object.assign(account(), {
 		alexaServiceHost: 'private-device.amazon.com', amazonPage: 'amazon.com/private-name',
