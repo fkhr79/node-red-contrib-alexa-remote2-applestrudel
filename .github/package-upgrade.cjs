@@ -30,7 +30,8 @@ async function runProfile({ runtime, phase, integrity }) {
     assert.equal(fs.realpathSync(dir), `${user}/${dir}`);
     if (integrity === published) assert.equal(installed.version, '5.1.2');
     // The development build can still carry the old version. Reject an old package packed again.
-    const alexa = require(`${user}/node_modules/alexa-remote2/package.json`).version;
+    const dependencyRoot = integrity === published ? user : `${user}/${dir}`;
+    const alexa = require(`${dependencyRoot}/node_modules/alexa-remote2/package.json`).version;
     assert.equal(alexa.split('.')[0], integrity === published ? '8' : '9');
     const RED = require(runtime);
     const server = http.createServer();
@@ -63,7 +64,10 @@ async function runProfile({ runtime, phase, integrity }) {
     await start(() => RED.start());
     const init = installed['node-red'].nodes['alexa-remote-init'];
     assert.ok(require.cache[require.resolve(`${user}/${dir}/${init}`)], 'Init not loaded from test profile');
-    assert.ok(require.cache[require.resolve(`${user}/node_modules/alexa-remote2`)], 'Wrong Alexa runtime');
+    assert.ok(require.cache[require.resolve(`${dependencyRoot}/node_modules/alexa-remote2`)], 'Wrong Alexa runtime');
+    if (integrity !== published) {
+        assert.ok(require.cache[require.resolve(`${dependencyRoot}/node_modules/alexa-cookie2`)], 'Wrong cookie runtime');
+    }
     server.listen(socketPath);
     await once(server, 'listening');
     try {

@@ -18,6 +18,14 @@ snapshot() {
 if [[ $1 == install ]]; then
   export npm_config_audit=false npm_config_fund=false npm_config_update_notifier=false
   export npm_config_engine_strict=true npm_config_ignore_scripts=true
+  # The negative upgrade case still needs a built package. Only the build may
+  # ignore its Node engine; all consumer installs below remain strict.
+  if [[ $VERSION == 22.18.0 ]]; then
+    npm ci --engine-strict=false --ignore-scripts
+  else
+    npm ci --engine-strict --ignore-scripts
+  fi
+  node patches/apply.cjs
   npm pack --json --ignore-scripts --pack-destination /work | node .github/check-package.cjs /work
   mkdir "$profile"
   printf '%s\n' '{"name":"package-test","private":true}' > "$profile/package.json"
@@ -34,7 +42,6 @@ if [[ $1 == install ]]; then
     snapshot > /work/after
     node -e 'const fs = require("node:fs"); require("node:assert")(fs.readFileSync("/work/before").equals(fs.readFileSync("/work/after")), "Existing installation changed")'
   else
-    npm ci --engine-strict --ignore-scripts
     # Keep one pristine 5.1.2 profile for both Node-RED versions.
     cp -R "$profile" "$previous"
     npm install --prefix "$previous" --save-exact "$name@5.1.2"

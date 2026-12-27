@@ -24,6 +24,16 @@ if (!testStartup) {
     assert.equal(installed.version, source.version);
     assert.deepEqual(installed.dependencies, source.dependencies);
     assert.deepEqual(installed.engines, source.engines);
+    const entry = require('node:module').createRequire(`${dir}/lib/alexa-remote-ext.js`);
+    for (const [name, { version, files }] of Object.entries(require('../patches/libraries.json'))) {
+        const root = `${dir}/node_modules/${name}`;
+        assert.equal(entry.resolve(name), require.resolve(root));
+        assert.equal(require(`${root}/package.json`).version, version);
+        for (const [file, { patched }] of Object.entries(files)) {
+            const bytes = fs.readFileSync(`${root}/${file}`);
+            assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), patched, file);
+        }
+    }
 }
 
 // A real message must pass through the installed Init node without signing in.

@@ -231,7 +231,7 @@ function freshPush(t) {
 	return { ...flow, streams };
 }
 
-// Freeze the full headers and body of each synthetic request, not the package version
+// Snapshot the headers at dispatch and the body of each synthetic request, not the package version
 // or the order of header keys. Keep the routes and identity checks readable below.
 function fingerprint({ result }) {
 	const headers = { ...result.headers };
@@ -358,7 +358,7 @@ test('browser push: repeated redirects through the sign-in proxy register the or
 	const fresh = mount(t, 'init', owner, { option: 'fresh' });
 	const start = t.mock.method(owner, 'initAlexa');
 	const store = join(require('node:path').dirname(cookieFile), 'app.json');
-	const app = { storeVersion: 4, deviceId: 'test', frc: 'test', 'map-md': 'test' };
+	const app = { storeVersion: 4, deviceId: 'test-app', frc: 'test-context', 'map-md': 'test-metadata' };
 	fs.writeFileSync(store, JSON.stringify(app));
 	const host = '127.0.0.1';
 	const listening = Promise.withResolvers();
@@ -374,7 +374,7 @@ test('browser push: repeated redirects through the sign-in proxy register the or
 		pages.push(new URL(req.url, `https://${req.headers.host}`));
 		res.writeHead(302, {
 			location: 'https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=test',
-			'set-cookie': ['session-id=browser; Secure; Path=/'],
+			'set-cookie': ['session-id=browser; Secure; HttpOnly; Path=/'],
 		});
 		res.end();
 	});
@@ -800,20 +800,32 @@ for (const status of [403, 503]) {
 	});
 }
 
-test('unobservable stream creation warns without preventing registration on retry', async t => {
+test('the first stream registers without installing a response observer', async t => {
+	const flow = fixture(t);
+	const streams = pushTransport(t);
+	flow.owner.usePushConnection = true;
+	Remote.prototype.updateApiBearerToken.mock.mockImplementationOnce(function (callback) {
+		delete this.alexahttp2Push.stream;
+		callback(null);
+	});
+	await signIn(flow);
+	await assertDeferredRegistration(flow, streams);
+});
+
+test('registration on retry does not need an observable stream property', async t => {
 	const flow = fixture(t);
 	const streams = pushTransport(t);
 	flow.owner.usePushConnection = true;
 	const warnings = [];
 	flow.owner.warnCb = (...args) => warnings.push(args);
 	Remote.prototype.updateApiBearerToken.mock.mockImplementationOnce(function (callback) {
-		// The first assignment will create the missing field, so the retry can observe it.
+		// No setter can be installed. The library handles the response directly.
 		delete this.alexahttp2Push.stream;
 		callback(null);
 	});
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await flow.owner.initAlexa(undefined, true);
-	assert.deepEqual(warnings, [['Cannot observe stream creation for push registration.']]);
+	assert.deepEqual(warnings, []);
 	streams[0].emit('response', { ':status': 503 });
 	t.mock.timers.tick(1000);
 	await new Promise(setImmediate);
@@ -862,6 +874,33 @@ async function loopbackProxy(t) {
 	assert.equal(prompt, `open http://127.0.0.1:${port} in your browser`);
 	return { ...flow, streams, client, ports, port, rebind: () => once(bind(port), 'listening') };
 }
+
+for (const path of ['/auth/register', '/ap/exchangetoken/cookies']) {
+	test(`a final ${path} error releases the listening port without a reset`, async t => {
+		const { client, replies, requests, port, ports, rebind } = await loopbackProxy(t);
+		const held = Promise.withResolvers();
+		replies[path] = { hold: held.promise, statusCode: 400 };
+		await signInAgain(client);
+		assert.deepEqual(ports, [port, port]);
+		assert.equal(requests.at(-1).path, path);
+		await assert.rejects(rebind(), { code: 'EADDRINUSE' });
+		await release(held);
+		await rebind();
+	});
+}
+
+test('reset while waiting for the marketplace prevents any follow-up request', async t => {
+	const { client, owner, requests, replies, rebind } = await loopbackProxy(t);
+	const held = Promise.withResolvers();
+	replies['/api/users/me'].hold = held.promise;
+	await signInAgain(client);
+	assert.equal(requests.at(-1).path, '/api/users/me');
+	const count = requests.length;
+	owner.resetAlexa();
+	await release(held);
+	assert.deepEqual(requests.slice(count).map(r => r.path), []);
+	await rebind();
+});
 
 test('a replacement browser sign-in reuses the proxy port while registration is pending', async t => {
 	const { owner, client, replies, requests, streams, ports, port, rebind } = await loopbackProxy(t);
@@ -1111,7 +1150,9 @@ for (const status of [403, 503]) {
 		assert.equal(flow.requests.at(-1).path, '/api/users/me');
 		await signInAgain(client);
 		assert.equal(streams.length, 2);
+		const requestCount = flow.requests.length;
 		await release(held);
+		assert.deepEqual(flow.requests.slice(requestCount).map(r => r.path), []);
 		streams[1].emit('response', { ':status': status });
 		await new Promise(setImmediate);
 		t.mock.timers.tick(1000);
