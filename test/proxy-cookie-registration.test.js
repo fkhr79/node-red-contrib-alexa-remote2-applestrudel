@@ -43,8 +43,10 @@ function fixture(t, emptyPath, statusCode = 200) {
 		}
 		const { host, path, method } = options;
 		const request = new EventEmitter();
+		// The cookie library removes Content-Length after the response.
+		request.headers = { ...options.headers };
 		let posted;
-		request.write = data => { posted = data; };
+		request.write = t.mock.fn(data => { posted = data; });
 		request.end = () => {
 			const route = path.split('?')[0];
 			requests.push({ host, method, path: route });
@@ -171,11 +173,13 @@ function pushTransport(t, expectedBearer) {
 	if (!expectedBearer) t.mock.method(Remote.prototype, 'updateApiBearerToken', callback => callback(null));
 	t.mock.method(http2, 'connect', (url, connected) => {
 		const stream = Object.assign(new EventEmitter(), { destroy() { this.destroyed = true; } });
+		stream.httpsCallsAtConnect = https.request.mock.callCount();
 		streams.push(stream);
 		queueMicrotask(connected);
 		return Object.assign(new EventEmitter(), {
 			request(headers) {
 				if (expectedBearer) stream.authorized = headers.authorization === `Bearer ${expectedBearer()}`;
+				stream.headers = { ...headers };
 				return stream;
 			},
 			destroy() {}, ping(callback) { callback(null); return true; },
@@ -204,6 +208,220 @@ function bearerTransport(t, flow) {
 	const exchanges = () => flow.requests.filter(r => r.path === '/auth/token').length;
 	return { streams, exchanges, changeRegistration: () => replaceRegistration(flow) };
 }
+
+function freshPush(t) {
+	const flow = fixture(t);
+	const { owner, replies } = flow;
+	Object.assign(owner, {
+		amazonPage: 'amazon.de', acceptLanguage: 'de-DE', userAgent: 'test-browser', alexaServiceHost: 'layla.amazon.de',
+		pushDispatchHost: '', autoQueryActivityOnTrigger: true, usePushConnection: true,
+	});
+	replies['/api/users/me'].body.marketPlaceDomainName = 'www.amazon.de';
+	replies['/ap/exchangetoken/cookies'].body.response.tokens.cookies = {
+		'.amazon.de': [{ Name: 'session-id', Value: 'local' }],
+	};
+	replies['/api/endpoints'] = { body: {
+		websiteApiUrl: 'https://eu-api-alexa.amazon.de', alexaApiUrl: 'https://api.eu.amazonalexa.com',
+		bobDispatchUrl: 'https://eu-bob-dispatch-prod-alexa.amazon.de', awsRegion: 'eu-west-1', retailDomain: 'amazon.de',
+	} };
+	replies['/api/customer-status'] = { body: {} };
+	Remote.prototype.checkAuthentication.mock.restore();
+	Remote.prototype.getEndpoints.mock.restore();
+	const { streams } = bearerTransport(t, flow);
+	return { ...flow, streams };
+}
+
+// Freeze the full headers and body of each synthetic request, not the package version
+// or the order of header keys. Keep the routes and identity checks readable below.
+function fingerprint({ result }) {
+	const headers = { ...result.headers };
+	const pkg = require('../package.json');
+	headers['User-Agent'] = headers['User-Agent'].replace(`${pkg.name}/${pkg.version}`, pkg.name);
+	const body = result.write.mock.calls.map(call => call.arguments[0]).join('');
+	return require('node:crypto').createHash('sha256')
+		.update(JSON.stringify([Object.entries(headers).sort(), body])).digest('hex');
+}
+
+test('browser push: fresh sign-in binds one device to the stream before READY and delivers volume changes', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	const read = await measure(t, owner);
+	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+	const ready = Promise.withResolvers();
+	Remote.prototype.updateExt.mock.mockImplementation(() => ready.promise);
+	const put = Promise.withResolvers();
+	replies[capabilities].hold = put.promise;
+	const random = t.mock.method(require('node:crypto'), 'randomBytes', size => {
+		assert.equal(proxy.initAmazonProxy.mock.callCount(), 0, 'choose the serial before opening the browser');
+		return Buffer.alloc(size, 0xff);
+	});
+	const signIn = owner.initAlexa(undefined, true);
+	await new Promise(setImmediate);
+	const routes = () => https.request.mock.calls.map(({ arguments: [o] }) => `${o.method} ${o.host}${o.path}`);
+	assert.deepEqual(routes(), [
+		'POST api.amazon.com/auth/register',
+		'GET alexa.amazon.com/api/users/me?platform=ios&version=2.2.651540.0',
+		'POST www.amazon.de/ap/exchangetoken/cookies',
+		'GET alexa.amazon.de/api/language',
+		'GET layla.amazon.de/api/customer-status',
+		'GET layla.amazon.de/api/endpoints',
+		'POST api.amazon.de/auth/token',
+		'GET eu-api-alexa.amazon.de/api/customer-status',
+	]);
+	const [stream] = streams;
+	assert.equal(stream.httpsCallsAtConnect, 7, 'open the stream immediately after the bearer exchange');
+	const host = 'bob-dispatch-prod-eu.amazon.com';
+	assert.equal(http2.connect.mock.calls[0].arguments[0], `https://${host}`);
+	assert.deepEqual(stream.headers, {
+		':method': 'GET', ':path': '/v20160207/directives', ':authority': host, ':scheme': 'https',
+		authorization: 'Bearer api-test-refresh', 'accept-encoding': 'gzip', 'user-agent': 'okhttp/4.3.2-SNAPSHOT',
+	});
+	assert.notEqual(owner.state.code, 'READY');
+	stream.emit('response', { ':status': 200 });
+	assert.equal(routes().at(-1), `PUT api.amazonalexa.com${capabilities}`);
+	assert.equal((await read('report')).registrationResult, 'pending');
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	put.resolve();
+	await new Promise(setImmediate);
+	const idle = await read('report');
+	assert.equal(idle.initialPing, 'ack');
+	assert.equal(idle.parserCalls, 0);
+	assert.equal(idle.registrationFinalStatus, 204);
+	ready.resolve();
+	const device = await signIn;
+	assert.equal(owner.state.code, 'READY');
+
+	const expected = [40, 41, 40, 41];
+	for (const volumeSetting of expected) {
+		const payload = JSON.stringify({ dopplerId: { deviceSerialNumber: 'test-device' }, volumeSetting });
+		const resourceMetadata = JSON.stringify({ command: 'PUSH_VOLUME_CHANGE', payload });
+		const frame = { directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } };
+		stream.emit('data', Buffer.from(JSON.stringify(frame)));
+	}
+	clearTimeout(owner.alexa.activityUpdateTimeout);
+	const end = await read('stop');
+	assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), expected);
+	assert.equal(end.commands, 4);
+	assert.equal(end.volumeSends, 4);
+	assert.equal(end.registrationAttempts, 1);
+	assert.equal(streams.length, 1);
+	const calls = https.request.mock.calls;
+	assert.equal(calls.length, 9);
+	const registration = JSON.parse(calls[0].result.write.mock.calls[0].arguments[0]);
+	assert.equal(registration.auth_data.client_id, 'test');
+	assert.equal(registration.registration_data.device_serial, device.deviceSerial);
+	assert.equal(device.deviceId, registration.auth_data.client_id);
+	assert.equal(device.deviceSerial, 'ff'.repeat(16));
+	assert.deepEqual(random.mock.calls.map(call => call.arguments[0]), [16]);
+	const last = calls.at(-1);
+	assert.equal(last.arguments[0].headers.authorization, 'Bearer test-access');
+	assert.equal(JSON.parse(last.result.write.mock.calls[0].arguments[0]).capabilities.length, 33);
+	assert.deepEqual(calls.map(fingerprint), [
+		'efa65b67e72e236fea328b875daed3aa67acc4675dc0289a5399d7f914f41c5b', // /auth/register
+		'1617008d611beaa369bac406c31f2631502bd53a000f4fa11932ee23c84570c9', // /api/users/me
+		'ccf029cb712709f793d3b291e3387ae15b3b9ee65fa34e442d94e338851477c0', // /ap/exchangetoken/cookies
+		'7da6735e92a88ac25bdfb98db415f39e6a3ad9b5cee62afeda21be7e8bb1572a', // /api/language
+		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/customer-status
+		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/endpoints
+		'e06df0c8c5aea21e0956458fa79c5951b331f7edbb746bb3cdd255ab8fc4d548', // /auth/token
+		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/customer-status
+		'5f59986fe7b84183c170ecc3dcb8f136c5cfcc0b893c7a6d6568a3db8fef695d', // /v1/devices/@self/capabilities
+	]);
+});
+
+test('browser push: two success callbacks during registration produce one sign-in and one PUT after READY', async t => {
+	const { owner, streams, requests, replies } = freshPush(t);
+	const registered = Promise.withResolvers();
+	replies['/auth/register'].hold = registered.promise;
+	proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
+		listening({ close(done) { done(); } });
+		handoff(complete);
+		handoff(complete);
+	});
+	const signIn = owner.initAlexa(undefined, true);
+	await new Promise(setImmediate);
+	assert.deepEqual(requests.map(r => r.path), ['/auth/register']);
+	registered.resolve();
+	await signIn;
+	assert.equal(owner.state.code, 'READY');
+	assert.equal(streams.length, 1);
+	assert.equal(requests.some(r => r.path === capabilities), false);
+	streams[0].emit('response', { ':status': 200 });
+	assert.deepEqual(requests.filter(r => r.method === 'PUT').map(r => r.path), [capabilities]);
+});
+
+// Run the actual Fresh node and browser proxy on loopback. Only the upstream
+// sign-in page is local; subsequent HTTPS and HTTP/2 calls use the fixture.
+test('browser push: repeated redirects through the sign-in proxy register the original app once', async t => {
+	const http = require('node:http');
+	const open = proxy.initAmazonProxy;
+	const { owner, cookieFile, replies, requests, streams } = freshPush(t);
+	const fresh = mount(t, 'init', owner, { option: 'fresh' });
+	const start = t.mock.method(owner, 'initAlexa');
+	const store = join(require('node:path').dirname(cookieFile), 'app.json');
+	const app = { storeVersion: 4, deviceId: 'test', frc: 'test', 'map-md': 'test' };
+	fs.writeFileSync(store, JSON.stringify(app));
+	const host = '127.0.0.1';
+	const listening = Promise.withResolvers();
+	proxy.initAmazonProxy.mock.mockImplementation((options, complete, listen) => {
+		Object.assign(options, { proxyListenBind: host, proxyPort: 0, formerDataStorePath: store });
+		open(options, complete, server => {
+			listen(server);
+			listening.resolve(server);
+		});
+	});
+	const pages = [];
+	const site = http.createServer((req, res) => {
+		pages.push(new URL(req.url, `https://${req.headers.host}`));
+		res.writeHead(302, {
+			location: 'https://www.amazon.com/ap/maplanding?openid.oa2.authorization_code=test',
+			'set-cookie': ['session-id=browser; Secure; Path=/'],
+		});
+		res.end();
+	});
+	t.after(() => new Promise(done => site.close(done)));
+	site.listen(0, host);
+	await once(site, 'listening');
+	const registered = Promise.withResolvers();
+	replies['/auth/register'].hold = registered.promise;
+	await fresh.input({});
+	const signIn = start.mock.calls[0].result;
+	const server = await Promise.race([listening.promise, signIn]);
+	assert.equal(owner.state.code, 'WAIT_PROXY');
+	const port = server.address().port;
+	for (let i = 0; i < 2; i++) {
+		https.request.mock.mockImplementationOnce(options => {
+			assert.ok(options.path.startsWith('/ap/signin?'));
+			return http.request({ host, port: site.address().port, path: options.path, headers: options.headers });
+		});
+		const [res] = await once(http.get({ host, port, agent: false }), 'response');
+		res.resume();
+		assert.equal(res.statusCode, 302);
+		assert.equal(res.headers.location, `http://${host}:${port}/cookie-success`);
+	}
+	assert.equal(pages.length, 2);
+	assert.equal(pages[0].href, pages[1].href);
+	assert.equal(pages[0].origin, 'https://www.amazon.com');
+	const params = pages[0].searchParams;
+	assert.equal(params.get('openid.oa2.client_id'), `device:${app.deviceId}`);
+	assert.equal(params.get('openid.oa2.code_challenge_method'), 'S256');
+	assert.deepEqual(requests.map(r => r.path), ['/auth/register']);
+	const registration = https.request.mock.calls.find(call => call.arguments[0].path === '/auth/register');
+	const body = JSON.parse(registration.result.write.mock.calls[0].arguments[0]);
+	assert.equal(body.auth_data.client_id, app.deviceId);
+	assert.equal(body.auth_data.authorization_code, 'test');
+	assert.equal(body.user_context_map.frc, app.frc);
+	assert.equal(params.get('openid.oa2.code_challenge'),
+		require('node:crypto').createHash('sha256').update(body.auth_data.code_verifier).digest('base64url'));
+	registered.resolve();
+	await signIn;
+	assert.deepEqual(fresh.errors, []);
+	assert.equal(fresh.sent.length, 1);
+	assert.equal(fresh.sent[0].payload.deviceSerial, body.registration_data.device_serial);
+	assert.deepEqual(JSON.parse(fs.readFileSync(store, 'utf8')), app);
+	assert.equal(streams.length, 1);
+	streams[0].emit('response', { ':status': 200 });
+	assert.deepEqual(requests.filter(r => r.method === 'PUT').map(r => r.path), [capabilities]);
+});
 
 test('an unavailable push adapter reports a safe sign-in error without sending requests', t => {
 	const flow = fixture(t);
