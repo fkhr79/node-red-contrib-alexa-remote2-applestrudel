@@ -89,10 +89,21 @@
 	"bugs": {
 		"url": "https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues"
 	},
+	"scripts": {
+		"build": "node patches/apply.cjs",
+		"prepack": "node patches/apply.cjs"
+	},
+	"bundleDependencies": [
+		"alexa-cookie2",
+		"alexa-remote2"
+	],
 	"dependencies": {
 		"alexa-cookie2": "5.0.7",
 		"alexa-remote2": "9.0.0",
 		"tough-cookie": "6.1.1"
+	},
+	"devDependencies": {
+		"diff": "10.0.1"
 	},
 	"engines": {
 		"node": ">=22.19.0"
