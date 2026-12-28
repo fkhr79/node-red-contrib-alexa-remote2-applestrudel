@@ -18,9 +18,9 @@ Jede eingehende Nachricht löst die gewählte **Option** aus. Meist genügt ein 
 
 ### Details
 
-- **Initialise** verbindet das Konto auch nach einem Fehler. Für einen manuellen Start in Alexa Account **Auto Init** auf **Off** stellen, Inject mit Alexa Init verbinden und einmal auslösen. Bei Bedarf dem Anmeldelink folgen und auf `ready` warten.
-- **Fresh Authentication** ignoriert die eingehenden Anmeldedaten und die gespeicherte Proxy-Datei. Eine erfolgreiche Anmeldung kann die Datei trotzdem ersetzen. Soll sie erhalten bleiben, vorher einen anderen **File Path** wählen. Andere Anmeldeverfahren nutzen weiterhin die hinterlegten Zugangsdaten.
-- **Refresh Cookie** erfordert `ready`. Beim Neuverbinden haben die aktuellen Proxy-Daten Vorrang vor der Datei. Bei Erfolg beginnt das Intervall neu. Nach einem Fehler **Initialise** statt eines weiteren Refresh wählen.
+- **Initialise** startet oder verbindet das Konto. Proxy verwendet das gespeicherte Gerät auch bei einer erneuten Anmeldung. Bei Bedarf dem Anmeldelink folgen und auf `ready` warten. Für getrennte Installationen jeweils einen eigenen Alexa-Account-Node und einen eigenen **File Path** verwenden. Init-Nodes mit demselben Konto teilen sich ein Gerät.
+- **Fresh Authentication** legt im Proxy-Modus ein neues Gerät mit neuer Seriennummer und Client-ID an. Eingehende Anmeldedaten und die gespeicherte Datei werden ignoriert. Eine erfolgreiche Anmeldung kann die Datei ersetzen. Soll sie erhalten bleiben, vorher einen anderen **File Path** wählen. Andere Anmeldeverfahren nutzen weiterhin die hinterlegten Zugangsdaten.
+- **Refresh Cookie** erfordert `ready`. Proxy erneuert die laufende Sitzung ohne Anmeldeseite und ohne Gerätewechsel. Bei Erfolg beginnt das Intervall neu. Nach einem Fehler **Initialise** statt eines weiteren Refresh wählen.
 - **Update Cached State** erfordert `ready`. Lädt unter anderem Geräte, Benachrichtigungen und Routinen ohne neue Anmeldung. Bei Erfolg bleibt der bisherige Zeitplan erhalten. Für die Gerätedaten selbst Alexa Echo → Get → Device verwenden.
 - **Reset** beendet die Sitzung, den Ereignisempfang und die automatische Erneuerung für alle Nodes dieses Kontos. Die Proxy-Datei bleibt erhalten. Mit **Initialise** erneut verbinden.
 - **Interval Info** zeigt nur die Zeitberechnung. Die Angabe ist nur bei geplanter Erneuerung sinnvoll und sagt nichts über den Verbindungszustand aus.

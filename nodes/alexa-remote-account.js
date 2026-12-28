@@ -347,7 +347,10 @@ module.exports = function (RED) {
 		};
 		this.attachAlexaHandlers = () => {
 			if (!this.alexa) return;
-			this.alexa.on('cookie', () => this.persistCookieData());
+			this.alexa.on('cookie-ready', () => {
+				// Account initialisation also has to finish loading devices before saving.
+				if (!this.initing && this.state.code !== 'ERROR') this.persistCookieData();
+			});
 		};
 
 		this.attachAlexaHandlers();
@@ -450,11 +453,14 @@ module.exports = function (RED) {
 			this.setState('UNINITIALISED');
 		};
 
+		// Without a file, keep only the device pair across Reset, not the session.
+		let lastDevice;
 		this.initAlexa = async function(input, ignoreFile = false, refreshing = false) {
 			if(this.initing)  {
 				this.debugCb('Already initializing Alexa!');
 				return;
 			}
+			const active = this.state.code === 'READY' || refreshing ? this.alexa.cookieData : undefined;
 			// Claim the client before any asynchronous work, including the cookie file read.
 			this.resetAlexa();
 			const alexa = this.alexa;
@@ -497,22 +503,39 @@ module.exports = function (RED) {
 			config.setupProxy = false;
 			config.apiUserAgentPostfix = pjson.name + '/' + pjson.version;
 
-			switch (this.authMethod) {
+			// Cookie authentication can fall back to a real browser registration.
+			// Reuse it in memory only; input and files belong to the configured proxy method.
+			const browserFallback = this.authMethod === 'cookie' && (lastDevice || active?.loginCookie);
+			switch (browserFallback ? 'proxy' : this.authMethod) {
 				case 'proxy':
 					if (proxyCloseWindowHTML) config.proxyCloseWindowHTML = proxyCloseWindowHTML;
 					config.proxyOnly = true; // should not matter					
 
+					const loadProxyData = this.authMethod === 'proxy' && !ignoreFile;
 					let cookieData;
-					if (tools.isObject(input) && input.loginCookie) {
+					if (loadProxyData && tools.isObject(input) && input.loginCookie) {
 						cookieData = tools.clone(input);
-					} else if (this.cookieFile && !ignoreFile) {
+					} else if (loadProxyData && this.cookieFile) {
 						try {
-							cookieData = JSON.parse(await readFileAsync(this.cookieFile, 'utf8')) || undefined;
+							const saved = await readFileAsync(this.cookieFile, 'utf8');
+							if (saved.trim()) {
+								cookieData = JSON.parse(saved);
+								if (!cookieData?.loginCookie && !cookieData?.localCookie) throw new Error('Invalid sign-in file.');
+							}
 						} catch (error) {
-							if (alexa === this.alexa) this.warnCb(error);
+							if (error.code !== 'ENOENT') {
+								if (error.code === 'EISDIR' || error.code === 'EACCES') throw initError(`${error.code}: Check File Path.`);
+								throw initError('Cannot read saved sign-in. Check File Path or use Fresh Authentication.');
+							}
 						}
 						requireCurrent(alexa);
 					}
+					if (!ignoreFile) {
+						if (!cookieData && active?.loginCookie) cookieData = tools.clone(active);
+						// A saved login may need the browser again even if its local cookie is missing.
+						config.formerRegistrationData = cookieData || lastDevice;
+					}
+					if (refreshing) config.requireCookieRefresh = true;
 					config.cookie = cookieData;
 					config.cookieJustCreated = !cookieData;
 
@@ -561,24 +584,26 @@ module.exports = function (RED) {
 				this.setState('WAIT_PROXY', text);
 			};
 
-			if(initType === 'proxy') {
+			if(initType === 'proxy' && !config.requireCookieRefresh) {
 				await tools.portAvailable(config.proxyPort).catch(error => {
 					throw initError(error && error.code === 'EADDRINUSE' ? 'Proxy port already in use.' : 'Proxy port unavailable.');
 				});
 				requireCurrent(alexa);
 			}
 
-			const cookieData = await alexa.initExt(config, proxyWaitCallback, this.warnCb, this.errorCb).catch(() => {
+			const cookieData = await alexa.initExt(config, proxyWaitCallback, this.warnCb, this.errorCb).catch(error => {
+				if (error?.code === 'ERR_DEVICE_IDENTITY') throw initError('Incomplete device registration. Use Fresh Authentication.');
 				throw initError('Account initialisation failed.');
 			});
 			requireCurrent(alexa);
 
-			if(this.authMethod === 'proxy' && this.cookieFile) {
-				this.persistCookieData();
-			}
-			
 			await this.buildUiJson(false);
 			requireCurrent(alexa);
+			if (alexa.cookieData && (this.authMethod === 'proxy' || (this.authMethod === 'cookie' && alexa.cookieData.loginCookie))) {
+				const { deviceId, deviceSerial } = alexa.cookieData;
+				lastDevice = { deviceId, deviceSerial };
+				if (this.authMethod === 'proxy' && this.cookieFile) this.persistCookieData();
+			}
 
 			alexa.on('change-device', _ => this.builders.devices(false).catch(this.warnCb));
 			alexa.on('change-smarthome', _ => this.builders.smarthome().catch(this.warnCb));

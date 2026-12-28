@@ -14,8 +14,8 @@ const Remote = require('../lib/alexa-remote-ext');
 const tools = require('../lib/common');
 const registerAccount = require('../nodes/alexa-remote-account');
 
-function handoff(complete) {
-	complete(null, { loginCookie: 'session-id=browser', authorization_code: 'test', verifier: 'test', deviceId: 'test' });
+function handoff(complete, { proxyDeviceId }) {
+	complete(null, { loginCookie: 'session-id=browser', authorization_code: 'test', verifier: 'test', deviceId: proxyDeviceId || 'test' });
 }
 
 // Keep the real registration, response parsing and cookie file handling. Only
@@ -65,7 +65,7 @@ function fixture(t, emptyPath, statusCode = 200) {
 	t.mock.method(tools, 'portAvailable', async () => {});
 	t.mock.method(proxy, 'initAmazonProxy', (options, complete, listening) => {
 		listening({ close(done) { done(); } });
-		handoff(complete);
+		handoff(complete, options);
 	});
 	t.mock.method(Remote.prototype, 'checkAuthentication', callback => callback(true));
 	t.mock.method(Remote.prototype, 'getEndpoints', callback => callback(null, {}));
@@ -139,6 +139,46 @@ for (const path of ['/auth/register', '/ap/exchangetoken/cookies']) {
 	});
 }
 
+test('a cookie library caller without a supplied device retains the shared store across proxy starts', async t => {
+	const dir = fs.mkdtempSync(join(tmpdir(), 'proxy-store-'));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+	const formerDataStorePath = join(dir, 'store.json');
+	const start = extra => new Promise(resolve => proxy.initAmazonProxy({
+		baseAmazonPage: 'amazon.com', proxyOwnIp: '127.0.0.1', proxyListenBind: '127.0.0.1',
+		acceptLanguage: 'en-US', proxyLogLevel: 'silent', proxyPort: 0, formerDataStorePath, ...extra,
+	}, assert.fail, server => {
+		if (!server) return resolve(false);
+		server.close(() => resolve(true));
+	}));
+	assert.ok(await start());
+	const stored = () => JSON.parse(fs.readFileSync(formerDataStorePath, 'utf8'));
+	const first = stored();
+	assert.ok(first.deviceId && first.frc && first['map-md']);
+	assert.ok(await start());
+	assert.deepEqual(stored(), first);
+	assert.equal(await start({ validateStoredDeviceId: () => false }), false);
+	assert.deepEqual(stored(), first);
+});
+
+test('Initialise does not replace an unreadable registration with a new installation', async t => {
+	const { owner, cookieFile } = fixture(t);
+	fs.writeFileSync(cookieFile, '{');
+	await assert.rejects(owner.initAlexa(), /Fresh Authentication/);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 0);
+	assert.equal(fs.readFileSync(cookieFile, 'utf8'), '{');
+});
+
+test('a rejected device handoff never registers a different client ID', async t => {
+	const flow = fixture(t);
+	proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
+		listening({ close(done) { done(); } });
+		handoff(complete, { proxyDeviceId: 'other' });
+	});
+	await assert.rejects(flow.owner.initAlexa(), /initialisation failed/);
+	assert.deepEqual(flow.requests, []);
+	assert.ok(!fs.existsSync(flow.cookieFile));
+});
+
 test('proxy sign-in replaces a zero-byte cookie file and the next start reuses it', async t => {
 	const flow = fixture(t);
 	fs.writeFileSync(flow.cookieFile, '');
@@ -151,6 +191,120 @@ test('proxy sign-in replaces a zero-byte cookie file and the next start reuses i
 	assert.equal(restarted.state.code, 'READY');
 	assert.ok(!flow.states.includes('WAIT_PROXY'));
 	assert.deepEqual(flow.requests, []);
+});
+
+function assertDevice(device) {
+	assert.match(device.deviceSerial, /^[0-9a-f]{32}$/);
+	assert.equal(device.deviceId, Buffer.from(`${device.deviceSerial}#A2IVLV5VM2W81`).toString('hex'));
+}
+
+function assertAppForm(call) {
+	const form = new URLSearchParams(call.result.write.mock.calls[0].arguments[0]);
+	assert.equal(form.get('app_name'), 'Amazon Alexa');
+	assert.equal(form.get('app_version'), '2.2.739222.0');
+	assert.equal(form.get('di.os.version'), '18.7.8');
+	assert.equal(form.get('di.hw.version'), 'iPhone');
+	assert.equal(form.get('di.sdk.version'), '6.12.4');
+}
+
+test('Initialise reuses the active device without a file; separate accounts get separate devices', async t => {
+	const { owner, createAccount } = fixture(t);
+	const other = createAccount();
+	owner.cookieFile = other.cookieFile = '';
+	const [a, b] = await Promise.all([owner.initAlexa(), other.initAlexa()]);
+	assertDevice(a);
+	assertDevice(b);
+	assert.notEqual(a.deviceId, b.deviceId);
+	assert.deepEqual(await owner.initAlexa(), a);
+	assert.deepEqual(await other.initAlexa(), b);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 2);
+	owner.resetAlexa();
+	const again = await owner.initAlexa();
+	assert.equal(again.deviceId, a.deviceId);
+	assert.equal(again.deviceSerial, a.deviceSerial);
+});
+
+test('Initialise keeps a legacy pair even when the browser must open again', async t => {
+	const flow = fixture(t);
+	const legacy = await signIn(flow);
+	legacy.deviceId = Buffer.from(`${'A'.repeat(32)}#A2IVLV5VM2W81`).toString('hex');
+	legacy.localCookie = '';
+	const result = await flow.owner.initAlexa(legacy);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 2);
+	assert.equal(result.deviceId, legacy.deviceId);
+	assert.equal(result.deviceSerial, legacy.deviceSerial);
+	delete legacy.deviceId;
+	await assert.rejects(flow.owner.initAlexa(legacy), /Fresh Authentication/);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 2);
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), result);
+});
+
+test('Refresh Cookie renews even a recent cookie without changing the saved device or opening a proxy', async t => {
+	const flow = fixture(t);
+	const first = await signIn(flow);
+	holdNativeRefresh(flow).held.resolve();
+	flow.requests.length = 0;
+	const result = await flow.owner.refreshAlexa();
+	assert.equal(result.accessToken, 'renewed-access');
+	assert.equal(result.deviceId, first.deviceId);
+	assert.equal(result.deviceSerial, first.deviceSerial);
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), result);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.ok(!flow.requests.some(r => r.path === '/auth/register'));
+	for (const call of https.request.mock.calls.filter(c => ['/auth/token', '/ap/exchangetoken/cookies'].includes(c.arguments[0].path))) {
+		assertAppForm(call);
+	}
+	Remote.prototype.checkAuthentication.mock.mockImplementation(callback => callback(false));
+	await assert.rejects(flow.owner.refreshAlexa(), /Account refresh failed/);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), result);
+});
+
+test('the mobile profile covers marketplace, notification and saved-device renewal requests', async t => {
+	const flow = fixture(t);
+	const first = await signIn(flow);
+	const client = flow.owner.alexa;
+	flow.replies['/api/notifications'] = { body: { notifications: [] } };
+	await new Promise((resolve, reject) => client.getUsersMe(err => err ? reject(err) : resolve()));
+	await new Promise((resolve, reject) => client.getNotifications(false, err => err ? reject(err) : resolve()));
+	const [user, notifications] = https.request.mock.calls.slice(-2);
+	assert.equal(user.arguments[0].path, '/api/users/me?platform=ios&version=2.2.739222.0');
+	assert.match(notifications.result.headers['User-Agent'], /iPhone OS 18_7_8 .*Version\/18\.7\.8 /);
+	const legacy = { ...first, deviceAppName: 'previous', 'map-md': 'old', loginCookie: first.loginCookie + '; map-md=old' };
+	legacy.deviceId = Buffer.from(`${'B'.repeat(32)}#A2IVLV5VM2W81`).toString('hex');
+	await flow.owner.initAlexa(legacy);
+	holdNativeRefresh(flow).held.resolve();
+	const result = await flow.owner.refreshAlexa();
+	assert.equal(result.deviceAppName, 'Amazon Alexa');
+	assert.equal(result.deviceId, legacy.deviceId);
+	assert.equal(result.deviceSerial, legacy.deviceSerial);
+	assert.equal(legacy['map-md'], 'old');
+	const token = https.request.mock.calls.find(c => c.arguments[0].path === '/auth/token');
+	assertAppForm(token);
+	assert.ok(token.result.headers.Cookie.includes(`map-md=${result['map-md']}`));
+	const meta = JSON.parse(Buffer.from(result['map-md'], 'base64'));
+	assert.equal(meta.app_identifier.app_version, '2.2.739222.0');
+	assert.equal(meta.device_registration_data.software_version, '130050002');
+});
+
+test('Refresh Cookie cannot report success on a failed renewal using the old cookie', async t => {
+	const flow = fixture(t);
+	const first = await signIn(flow);
+	flow.replies['/auth/token'] = { statusCode: 401 };
+	// Even a rejected SPA request can echo the original CSRF cookie.
+	flow.replies['/spa/index.html'] = { statusCode: 401, headers: flow.replies['/api/language'].headers };
+	await assert.rejects(flow.owner.refreshAlexa(), /Account refresh failed/);
+	assert.equal(flow.requests.at(-1).path, '/spa/index.html');
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), first);
+});
+
+test('failed Fresh Authentication cannot overwrite the previous successful sign-in', async t => {
+	const flow = fixture(t);
+	const saved = await signIn(flow);
+	Remote.prototype.updateExt.mock.mockImplementation(() => { throw new Error('device load failed'); });
+	await assert.rejects(flow.owner.initAlexa(undefined, true), /initialisation failed/);
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), saved);
 });
 
 // Run the actual account logger and cookie library; only the transport is simulated.
@@ -261,7 +415,7 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	const routes = () => https.request.mock.calls.map(({ arguments: [o] }) => `${o.method} ${o.host}${o.path}`);
 	assert.deepEqual(routes(), [
 		'POST api.amazon.com/auth/register',
-		'GET alexa.amazon.com/api/users/me?platform=ios&version=2.2.651540.0',
+		'GET alexa.amazon.com/api/users/me?platform=ios&version=2.2.739222.0',
 		'POST www.amazon.de/ap/exchangetoken/cookies',
 		'GET alexa.amazon.de/api/language',
 		'GET layla.amazon.de/api/customer-status',
@@ -275,7 +429,7 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	assert.equal(http2.connect.mock.calls[0].arguments[0], `https://${host}`);
 	assert.deepEqual(stream.headers, {
 		':method': 'GET', ':path': '/v20160207/directives', ':authority': host, ':scheme': 'https',
-		authorization: 'Bearer api-test-refresh', 'accept-encoding': 'gzip', 'user-agent': 'okhttp/4.3.2-SNAPSHOT',
+		authorization: 'Bearer api-test-refresh', 'accept-encoding': 'gzip', 'user-agent': 'AmazonWebView/Amazon Alexa/2.2.739222.0/iOS/18.7.8/iPhone',
 	});
 	assert.notEqual(owner.state.code, 'READY');
 	stream.emit('response', { ':status': 200 });
@@ -309,7 +463,18 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	const calls = https.request.mock.calls;
 	assert.equal(calls.length, 9);
 	const registration = JSON.parse(calls[0].result.write.mock.calls[0].arguments[0]);
-	assert.equal(registration.auth_data.client_id, 'test');
+	assertDevice(device);
+	assert.deepEqual(registration.registration_data, {
+		domain: 'DeviceLegacy', app_name: 'Amazon Alexa', app_version: '2.2.739222.0',
+		device_type: 'A2IVLV5VM2W81', device_model: 'iPhone', device_serial: device.deviceSerial,
+		device_name: "%FIRST_NAME%'s%DUPE_STRATEGY_1ST%Amazon Alexa", os_version: '18.7.8', software_version: '130050002',
+	});
+	assert.equal(registration.auth_data.client_domain, 'DeviceLegacy');
+	assertAppForm(calls[2]);
+	assertAppForm(calls[6]);
+	assert.equal(calls[0].result.headers['User-Agent'], stream.headers['user-agent']);
+	assert.equal(calls.at(-1).result.headers['User-Agent'], stream.headers['user-agent']);
+	assert.match(calls[4].result.headers['User-Agent'], /PitanguiBridge\/2\.2\.739222\.0-.*SOFTWARE=18\.7\.8/);
 	assert.equal(registration.registration_data.device_serial, device.deviceSerial);
 	assert.equal(device.deviceId, registration.auth_data.client_id);
 	assert.equal(device.deviceSerial, 'ff'.repeat(16));
@@ -318,15 +483,15 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	assert.equal(last.arguments[0].headers.authorization, 'Bearer test-access');
 	assert.equal(JSON.parse(last.result.write.mock.calls[0].arguments[0]).capabilities.length, 33);
 	assert.deepEqual(calls.map(fingerprint), [
-		'efa65b67e72e236fea328b875daed3aa67acc4675dc0289a5399d7f914f41c5b', // /auth/register
-		'1617008d611beaa369bac406c31f2631502bd53a000f4fa11932ee23c84570c9', // /api/users/me
-		'ccf029cb712709f793d3b291e3387ae15b3b9ee65fa34e442d94e338851477c0', // /ap/exchangetoken/cookies
+		'4d270c22782f1568919cca661def045d76645b82ae174aea15143f7264f24374', // /auth/register
+		'98e62fbd7ad73d4ce335427af0424e5b81301025e4cd063bd4db2ae5f231710c', // /api/users/me
+		'15a38012706021edd6acb7062c7f6d2144ce606832b293f2784b9cdb0b9b0525', // /ap/exchangetoken/cookies
 		'7da6735e92a88ac25bdfb98db415f39e6a3ad9b5cee62afeda21be7e8bb1572a', // /api/language
-		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/customer-status
-		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/endpoints
-		'e06df0c8c5aea21e0956458fa79c5951b331f7edbb746bb3cdd255ab8fc4d548', // /auth/token
-		'8b2292dcdb5f62589f9cb4746502dbb433a6963540e0f607fce570c5516da5c7', // /api/customer-status
-		'5f59986fe7b84183c170ecc3dcb8f136c5cfcc0b893c7a6d6568a3db8fef695d', // /v1/devices/@self/capabilities
+		'c8d78debe76f520e6c22803b8359a239d543e9f3f07b6e9e4d57390fad2011ba', // /api/customer-status
+		'c8d78debe76f520e6c22803b8359a239d543e9f3f07b6e9e4d57390fad2011ba', // /api/endpoints
+		'23de41654e0289496aaaef07a22738edf018650a33a0a63ec8ad7b69eda6337c', // /auth/token
+		'c8d78debe76f520e6c22803b8359a239d543e9f3f07b6e9e4d57390fad2011ba', // /api/customer-status
+		'a9a844de3d35fce8d102b6060c9246e418359f8fee790fe520e7fe1349e2fcd5', // /v1/devices/@self/capabilities
 	]);
 });
 
@@ -336,8 +501,8 @@ test('browser push: two success callbacks during registration produce one sign-i
 	replies['/auth/register'].hold = registered.promise;
 	proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
 		listening({ close(done) { done(); } });
-		handoff(complete);
-		handoff(complete);
+		handoff(complete, options);
+		handoff(complete, options);
 	});
 	const signIn = owner.initAlexa(undefined, true);
 	await new Promise(setImmediate);
@@ -353,7 +518,7 @@ test('browser push: two success callbacks during registration produce one sign-i
 
 // Run the actual Fresh node and browser proxy on loopback. Only the upstream
 // sign-in page is local; subsequent HTTPS and HTTP/2 calls use the fixture.
-test('browser push: repeated redirects through the sign-in proxy register the original app once', async t => {
+test('browser push: redirects register the new device once without using the shared store', async t => {
 	const http = require('node:http');
 	const open = proxy.initAmazonProxy;
 	const { owner, cookieFile, replies, requests, streams } = freshPush(t);
@@ -395,23 +560,25 @@ test('browser push: repeated redirects through the sign-in proxy register the or
 			assert.ok(options.path.startsWith('/ap/signin?'));
 			return http.request({ host, port: site.address().port, path: options.path, headers: options.headers });
 		});
-		const [res] = await once(http.get({ host, port, agent: false }), 'response');
+		const headers = { cookie: `frc=${app.frc}; map-md=${app['map-md']}` };
+		const [res] = await once(http.get({ host, port, headers, agent: false }), 'response');
 		res.resume();
 		assert.equal(res.statusCode, 302);
 		assert.equal(res.headers.location, `http://${host}:${port}/cookie-success`);
+		if (i) assert.ok(!res.headers['set-cookie'], 'a repeated redirect must not restore browser cookies');
 	}
 	assert.equal(pages.length, 2);
 	assert.equal(pages[0].href, pages[1].href);
 	assert.equal(pages[0].origin, 'https://www.amazon.com');
 	const params = pages[0].searchParams;
-	assert.equal(params.get('openid.oa2.client_id'), `device:${app.deviceId}`);
+	assert.notEqual(params.get('openid.oa2.client_id'), `device:${app.deviceId}`);
 	assert.equal(params.get('openid.oa2.code_challenge_method'), 'S256');
 	assert.deepEqual(requests.map(r => r.path), ['/auth/register']);
 	const registration = https.request.mock.calls.find(call => call.arguments[0].path === '/auth/register');
 	const body = JSON.parse(registration.result.write.mock.calls[0].arguments[0]);
-	assert.equal(body.auth_data.client_id, app.deviceId);
+	assert.equal(params.get('openid.oa2.client_id'), `device:${body.auth_data.client_id}`);
 	assert.equal(body.auth_data.authorization_code, 'test');
-	assert.equal(body.user_context_map.frc, app.frc);
+	assert.ok(body.user_context_map.frc && body.user_context_map.frc !== app.frc);
 	assert.equal(params.get('openid.oa2.code_challenge'),
 		require('node:crypto').createHash('sha256').update(body.auth_data.code_verifier).digest('base64url'));
 	registered.resolve();
@@ -419,6 +586,11 @@ test('browser push: repeated redirects through the sign-in proxy register the or
 	assert.deepEqual(fresh.errors, []);
 	assert.equal(fresh.sent.length, 1);
 	assert.equal(fresh.sent[0].payload.deviceSerial, body.registration_data.device_serial);
+	assertDevice(fresh.sent[0].payload);
+	assert.equal(fresh.sent[0].payload.deviceId, body.auth_data.client_id);
+	const meta = JSON.parse(Buffer.from(fresh.sent[0].payload['map-md'], 'base64'));
+	assert.equal(meta.device_registration_data.software_version, '130050002');
+	assert.deepEqual(meta.app_identifier, { app_version: '2.2.739222.0', bundle_id: 'com.amazon.echo' });
 	assert.deepEqual(JSON.parse(fs.readFileSync(store, 'utf8')), app);
 	assert.equal(streams.length, 1);
 	streams[0].emit('response', { ':status': 200 });
@@ -455,19 +627,57 @@ test('a fresh proxy sign-in registers once, only after the current push stream r
 	await assertDeferredRegistration(flow, streams);
 });
 
-test('Cookie authentication falling back to browser sign-in waits for the push stream', async t => {
+function cookieFallback(t) {
 	const flow = fixture(t);
 	const streams = pushTransport(t);
 	flow.owner.usePushConnection = true;
 	flow.owner.authMethod = 'cookie';
 	flow.owner.credentials = { cookie: 'session-id=incomplete' };
+	return { ...flow, streams };
+}
 
+test('Cookie authentication falling back to browser sign-in waits for the push stream', async t => {
+	const flow = cookieFallback(t);
 	await flow.owner.initAlexa();
 	assert.ok(flow.states.includes('INIT_COOKIE'));
 	assert.ok(flow.states.includes('WAIT_PROXY'));
 	assert.equal(flow.owner.state.code, 'READY');
 	assert.equal(fs.existsSync(flow.cookieFile), false);
-	await assertDeferredRegistration(flow, streams);
+	await assertDeferredRegistration(flow, flow.streams);
+});
+
+test('Cookie authentication keeps the browser device across Initialise and Reset, but not Fresh', async t => {
+	const { owner, cookieFile } = cookieFallback(t);
+	fs.writeFileSync(cookieFile, 'unrelated file');
+	const first = await owner.initAlexa();
+	assertDevice(first);
+	const again = await owner.initAlexa();
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.ok(again.deviceId === first.deviceId && again.deviceSerial === first.deviceSerial);
+	owner.resetAlexa();
+	const reset = await owner.initAlexa();
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 2);
+	assert.ok(reset.deviceId === first.deviceId && reset.deviceSerial === first.deviceSerial);
+	const fresh = await owner.initAlexa(undefined, true);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 3);
+	assert.ok(fresh.deviceId !== first.deviceId && fresh.deviceSerial !== first.deviceSerial);
+	assert.equal(fs.readFileSync(cookieFile, 'utf8'), 'unrelated file');
+});
+
+test('Cookie authentication renews the active browser registration without a browser or file', async t => {
+	const flow = cookieFallback(t);
+	const { owner, cookieFile, replies } = flow;
+	const first = await owner.initAlexa();
+	holdNativeRefresh(flow).held.resolve();
+	const result = await owner.refreshAlexa();
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.ok(result.accessToken === 'renewed-access');
+	assert.ok(result.deviceId === first.deviceId && result.deviceSerial === first.deviceSerial);
+	replies['/auth/token'] = { statusCode: 401 };
+	replies['/spa/index.html'] = { statusCode: 401 };
+	await assert.rejects(owner.refreshAlexa(), /Account refresh failed/);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 1);
+	assert.equal(fs.existsSync(cookieFile), false);
 });
 
 const devices = '/api/devices-v2/device';
@@ -488,6 +698,8 @@ test('a device 401 followed by SPA cookie recovery preserves the pending browser
 	assert.ok(flow.states.includes('WAIT_PROXY'));
 	assert.equal(flow.owner.state.code, 'READY');
 	assert.equal(data.csrf, 'renewed');
+	assertDevice(data);
+	assert.equal(data.deviceId, proxy.initAmazonProxy.mock.calls[0].arguments[0].proxyDeviceId);
 	assert.deepEqual(flow.requests.slice(-4).map(r => r.path), [devices, '/auth/token', '/spa/index.html', devices]);
 	await assertDeferredRegistration(flow, streams);
 });
@@ -507,6 +719,7 @@ test('a device 401 after another browser sign-in refreshes the new registration,
 	const { client, replies, puts, streams } = flow;
 	await client.getDevicesPromise();
 	assert.equal(client.csrf, 'renewed');
+	assert.ok(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')).csrf === client.csrf);
 
 	const replacement = replaceRegistration(flow);
 	await signInAgain(client);
@@ -764,7 +977,7 @@ test('a late v9 refresh fails the original device callback once without continui
 	assert.equal(puts(), 1);
 });
 
-test('two fresh registrations keep the proxy app ID, their own serial and the original capabilities', async t => {
+test('each fresh registration gets its own device pair with or without Events and keeps the original capabilities', async t => {
 	const flow = fixture(t);
 	const streams = pushTransport(t);
 	const bodies = [];
@@ -773,12 +986,13 @@ test('two fresh registrations keep the proxy app ID, their own serial and the or
 		if (options.path === capabilities) bodies.push(options.body);
 		return transport(options, respond);
 	});
-	const first = await signIn(flow); // unmodified path, Events off
+	const first = await signIn(flow); // Events off
 	const original = require('alexa-cookie2');
 	flow.owner.usePushConnection = true;
 	const second = await flow.owner.initAlexa(undefined, true);
-	assert.equal(second.deviceId, first.deviceId);
-	assert.match(second.deviceSerial, /^[0-9a-f]{32}$/);
+	assertDevice(first);
+	assertDevice(second);
+	assert.notEqual(second.deviceId, first.deviceId);
 	assert.notEqual(second.deviceSerial, first.deviceSerial);
 	assert.equal(bodies.length, 1);
 	streams[0].emit('response', { ':status': 200 });
@@ -880,6 +1094,100 @@ function signInAgain(client) {
 	return new Promise(setImmediate);
 }
 
+for (const failure of ['offline', 401, 403, 500]) {
+	test(`an internal browser sign-in keeps the previous file when its authentication check is ${failure}`, async t => {
+		const flow = fixture(t);
+		await signIn(flow);
+		const { owner, cookieFile, replies, requests } = flow;
+		const previous = fs.readFileSync(cookieFile, 'utf8');
+		const replacement = replaceRegistration(flow);
+		Remote.prototype.checkAuthentication.mock.restore();
+		replies['/api/customer-status'] = failure === 'offline' ? { error: new Error('offline') } : { statusCode: failure, body: { error: true } };
+		await signInAgain(owner.alexa);
+		assert.ok(fs.readFileSync(cookieFile, 'utf8') === previous);
+		assert.equal(requests.at(-1).path, '/api/customer-status');
+		assert.ok(owner.alexa.cookieData.refreshToken === replacement.refresh_token);
+	});
+}
+
+test('a JSON error from the second account check cannot replace a saved registration', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const previous = fs.readFileSync(flow.cookieFile, 'utf8');
+	Remote.prototype.checkAuthentication.mock.restore();
+	flow.replies['/api/customer-status'] = [{ body: {} }, { statusCode: 403, body: { error: true } }];
+	await assert.rejects(flow.owner.initAlexa(undefined, true), { message: 'Account initialisation failed.' });
+	assert.equal(flow.replies['/api/customer-status'].length, 0);
+	assert.ok(fs.readFileSync(flow.cookieFile, 'utf8') === previous);
+});
+
+test('only the final check of the current internal browser sign-in can save the registration', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile, replies } = flow;
+	const writes = t.mock.method(owner, 'persistCookieData');
+	const old = Promise.withResolvers(), current = Promise.withResolvers();
+	Remote.prototype.checkAuthentication.mock.restore();
+	replies['/api/customer-status'] = [{ body: {}, hold: old.promise }, { body: {}, hold: current.promise }];
+	await signInAgain(owner.alexa);
+	const replacement = replaceRegistration(flow);
+	await signInAgain(owner.alexa);
+	await release(old);
+	assert.equal(writes.mock.callCount(), 0);
+	await release(current);
+	assert.equal(writes.mock.callCount(), 1);
+	assert.ok(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).refreshToken === replacement.refresh_token);
+});
+
+test('recursive internal init saves a native renewal once, after authentication', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile, replies } = flow;
+	const writes = t.mock.method(owner, 'persistCookieData');
+	const checked = Promise.withResolvers();
+	Remote.prototype.checkAuthentication.mock.restore();
+	// Reject the periodic check and the recent cookie, then validate the recursive renewal.
+	replies['/api/customer-status'] = [{ statusCode: 401 }, { statusCode: 401 }, { body: {}, hold: checked.promise }];
+	replies[devices] = { body: { devices: [] } };
+	holdNativeRefresh(flow).held.resolve();
+	owner.alexa.lastAuthCheck = 0;
+	const pending = owner.alexa.getDevicesPromise();
+	await new Promise(setImmediate);
+	assert.equal(replies['/api/customer-status'].length, 0);
+	assert.equal(writes.mock.callCount(), 0);
+	await release(checked);
+	await pending;
+	assert.equal(writes.mock.callCount(), 1);
+	assert.ok(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).accessToken === 'renewed-access');
+});
+
+test('a late native renewal from a superseded internal init cannot overwrite its successor', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile, replies, requests } = flow;
+	const writes = t.mock.method(owner, 'persistCookieData');
+	const old = Promise.withResolvers();
+	Remote.prototype.checkAuthentication.mock.restore();
+	owner.alexa.lastAuthCheck = owner.alexa.cookieData.tokenDate = 0;
+	holdNativeRefresh(flow).held.resolve();
+	replies['/auth/token'] = [{ body: { access_token: 'late-access' }, hold: old.promise }, replies['/auth/token']];
+	replies['/api/customer-status'] = [{ statusCode: 401 }, { statusCode: 401 }, { body: {} }, { error: new Error('offline') }];
+	replies[devices] = { body: { devices: [] } };
+	const results = [];
+	const request = () => owner.alexa.getDevices(error => results.push(error ? 'failed' : 'sent'));
+	request();
+	await new Promise(setImmediate);
+	assert.equal(requests.at(-1).path, '/auth/token');
+	request();
+	await new Promise(setImmediate);
+	assert.equal(writes.mock.callCount(), 1);
+	await release(old);
+	assert.equal(writes.mock.callCount(), 1);
+	assert.deepEqual(results, ['sent', 'failed']);
+	assert.ok(owner.alexa.cookieData.accessToken === 'renewed-access');
+	assert.ok(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).accessToken === 'renewed-access');
+});
+
 // Let the OS choose the first port, then require each sign-in to bind that same
 // port. No HTTP handler or real browser traffic is needed to exercise close().
 async function loopbackProxy(t) {
@@ -891,13 +1199,14 @@ async function loopbackProxy(t) {
 		t.after(() => server.listening && new Promise(done => server.close(done)));
 		return server.listen({ host: '127.0.0.1', port, exclusive: true });
 	}
-	proxy.initAmazonProxy.mock.mockImplementation(({ proxyPort }, complete, listening) => {
+	proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
+		const { proxyPort } = options;
 		const server = bind(proxyPort);
 		server.once('error', () => listening(null));
 		server.once('listening', () => {
 			ports.push(server.address().port);
 			listening(server);
-			if (server.listening) handoff(complete);
+			if (server.listening) handoff(complete, options);
 		});
 	});
 	flow.owner.proxyPort = 0;
@@ -1084,7 +1393,7 @@ for (const method of ['password', 'browser with Events off']) {
 		const close = t.mock.fn(done => done());
 		proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
 			listening({ close });
-			handoff(complete);
+			handoff(complete, options);
 		});
 		const config = { amazonPage: 'amazon.co.uk', cookieRefreshInterval: 0, proxyOwnIp: '127.0.0.1', proxyPort: 3456 };
 		if (method === 'password') {
@@ -1117,7 +1426,7 @@ for (const stage of ['registration', 'marketplace', 'endpoint']) {
 		if (stage === 'registration') {
 			flow.replies['/auth/register'].hold = held.promise;
 		} else if (stage === 'marketplace') {
-			// Get a new device serial while the client still holds the previous registration.
+			// The active registration still owns the device if the option has been cleared.
 			delete client._options.formerRegistrationData;
 			flow.replies['/api/users/me'].hold = held.promise;
 		} else {

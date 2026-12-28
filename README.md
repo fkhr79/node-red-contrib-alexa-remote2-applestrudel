@@ -225,10 +225,11 @@ Missing values are `null`. Unrecognized hosts, marketplaces and languages are sh
 <details>
 <summary>Why am I asked to sign in again after about 24 hours?</summary>
 
-**Why this happens:** When reconnecting, the Alexa library checks whether your saved sign-in details are at least a day old. If it can’t renew them, you may need to sign in again. There is no fixed daily sign-out.
+**Why this happens:** On startup, the Alexa library checks the age of your saved sign-in. If it can’t renew it, you may need to sign in again. There is no fixed daily sign-out.
 
-- **Auto Init** connects at startup. If it’s off, use **Alexa Init → Initialise** to connect using saved details if available.
-- **Refresh** sets a separate timer. **Alexa Init → Refresh Cookie** does the same job manually. Both require `ready` and try to reconnect using the current proxy session first.
+- **Auto Init** connects at startup. **Alexa Init → Initialise** reconnects the same Proxy device, even if you have to sign in again. To keep that device across restarts, save the sign-in using **File Path**.
+- **Refresh** sets a separate timer. **Alexa Init → Refresh Cookie** does the same job manually. Both require `ready`. With Proxy they request renewal even for a recent cookie, without starting a browser sign-in.
+- **Fresh Authentication** creates a new virtual device with its own serial number and client ID. It ignores the incoming sign-in and the saved file. A successful connection can replace that file. To keep two independent devices, use separate Alexa Account nodes and different files. Two Init nodes connected to one account share its device.
 
 Check whether Node-RED restarted or your flow triggered **Initialise**. In the log, `auto refreshing cookie...` means the timer ran.
 

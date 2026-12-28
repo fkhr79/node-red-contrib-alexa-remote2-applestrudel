@@ -92,6 +92,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, 'csrf=old-csrf; session-id=old-session; ubid-main=old-ubid');
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=new-csrf; Path=/; Secure',
@@ -159,6 +160,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, runtimeCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=runtime-csrf; Path=/; Secure',
@@ -219,6 +221,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, noCsrfCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'session-id=new-session; Path=/; Secure',
@@ -265,6 +268,7 @@ async function main() {
 				assert(!Object.prototype.hasOwnProperty.call(requestOptions.headers, 'User-Agent'));
 				assert.strictEqual(requestOptions.headers.Cookie, missingUserAgentCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=fresh-csrf; Path=/; Secure',
@@ -291,7 +295,7 @@ async function main() {
 			refreshAlexaCookie: (refreshOptions, callback) => callback(new Error('token refresh failed')),
 		};
 		emptySetCookieAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -331,6 +335,7 @@ async function main() {
 		};
 		partialRefreshAlexa.auth = {
 			request: async () => ({
+				statusCode: 200,
 				headers: {
 					'set-cookie': [
 						'session-id=new-session; Path=/; Secure',
@@ -375,7 +380,7 @@ async function main() {
 			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
 		};
 		partialMissingHeadersAlexa.auth = {
-			request: async () => ({}),
+			request: async () => ({ statusCode: 200 }),
 		};
 
 		await assert.rejects(
@@ -414,7 +419,7 @@ async function main() {
 			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
 		};
 		partialEmptySetCookieAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -477,7 +482,7 @@ async function main() {
 			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
 		};
 		csrfRestoreAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -535,7 +540,7 @@ async function main() {
 			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
 		};
 		propertyShapeAlexa.auth = {
-			request: async () => ({}),
+			request: async () => ({ statusCode: 200 }),
 		};
 
 		await assert.rejects(
