@@ -1,13 +1,13 @@
 diff --git a/node_modules/alexa-remote2/build/cjs/alexa-remote.js b/node_modules/alexa-remote2/build/cjs/alexa-remote.js
-index 6f4cf22..b2b4697 100644
+index 6f4cf22..7608c6f 100644
 --- a/node_modules/alexa-remote2/build/cjs/alexa-remote.js
 +++ b/node_modules/alexa-remote2/build/cjs/alexa-remote.js
-@@ -1,4 +1,69 @@
+@@ -1,4 +1,72 @@
  "use strict";
 +// Link sign-in checks, retries and push events by client and operation without logging request URLs.
 +const authTrace = (() => {
 +    const { getCallSites } = require('node:util');
-+    const clients = new WeakMap(), checks = new WeakMap(), operations = new WeakSet();
++    const clients = new WeakMap(), checks = new WeakMap(), operations = new WeakMap();
 +    let nextClient = 0, nextOp = 0, seq = 0;
 +    function route(path) {
 +        if (typeof path !== 'string') return 'other';
@@ -49,15 +49,19 @@ index 6f4cf22..b2b4697 100644
 +    }
 +    function open(remote, origin, path) {
 +        if (remote._options?.usePushConnection !== true) return null;
++        // A delayed reply belongs only to the window in which the operation began.
++        let window;
++        try { window = remote._options.pushTraceWindow?.(); } catch { return null; }
++        if (!window) return null;
 +        if (!clients.has(remote)) clients.set(remote, ++nextClient);
 +        const op = { client: clients.get(remote), op: ++nextOp, route: route(path) };
 +        op.origin = origin === 'gate' || origin === 'direct' ? caller(origin, op) : origin;
-+        operations.add(op);
++        operations.set(op, () => remote._options?.pushTraceWindow?.() === window);
 +        return op;
 +    }
 +    function mark(op, step, details) {
-+        if (!operations.has(op)) return;
 +        try {
++            if (!operations.get(op)?.()) return;
 +            console.info('[Applestrudel:auth] ' + JSON.stringify({ seq: ++seq, at: Date.now(),
 +                monoMs: Math.trunc(process.uptime() * 1000), ...op, step, ...details }));
 +        } catch { /* A logging failure must never change the request. */ }
@@ -66,13 +70,12 @@ index 6f4cf22..b2b4697 100644
 +    // Associate a status callback with its initiating operation without changing the callback signature.
 +    function tag(op, callback) { if (op) checks.set(callback, op); return callback; }
 +    function check(remote, cb) { return checks.get(cb) || open(remote, 'direct', '/api/customer-status'); }
-+    try { console.info('[Applestrudel:auth] ready v1'); } catch { /* No effect on loading. */ }
 +    return { open, mark, age, tag, check };
 +})();
  var __importDefault = (this && this.__importDefault) || function (mod) {
      return (mod && mod.__esModule) ? mod : { "default": mod };
  };
-@@ -384,6 +449,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -384,6 +452,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
          else {
              initialCookie = cookie;
          }
@@ -81,7 +84,7 @@ index 6f4cf22..b2b4697 100644
          this._options.logger?.(`Alexa-Remote: Use as User-Agent: ${this._options.userAgent}`);
          this._options.logger?.(`Alexa-Remote: Use as API User-Agent Postfix: ${this._options.apiUserAgentPostfix}`);
          this._options.logger?.(`Alexa-Remote: Use as Login-Amazon-URL: ${this._options.amazonPage}`);
-@@ -460,14 +527,17 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -460,14 +530,17 @@ class AlexaRemote extends node_events_1.EventEmitter {
              }
              if (err) {
                  this._options.logger?.('Alexa-Remote: Error from retrieving cookies');
@@ -100,7 +103,7 @@ index 6f4cf22..b2b4697 100644
                      return callback?.(new Error(`Error while checking Authentication: ${err}`));
                  }
                  this._options.logger?.(`Alexa-Remote: Authentication checked: ${authenticated}`);
-@@ -476,6 +546,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -476,6 +549,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      !this.macDms && this._options.logger?.('Alexa-Remote: JWT missing, forcing a refresh ...');
                      this._options.logger?.('Alexa-Remote: Cookie was set, but authentication invalid');
                      if (cookieJustCreated) {
@@ -108,7 +111,7 @@ index 6f4cf22..b2b4697 100644
                          return callback?.(new Error('Login returned no macDms'));
                      }
                      delete this._options.csrf;
-@@ -483,12 +554,15 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -483,12 +557,15 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      delete this._options.macDms;
                      if (refreshAttempted || !this._options.formerRegistrationData) {
                          this.cookie = null;
@@ -124,7 +127,7 @@ index 6f4cf22..b2b4697 100644
                  if (this.cookieRefreshTimeout) {
                      clearTimeout(this.cookieRefreshTimeout);
                      this.cookieRefreshTimeout = null;
-@@ -502,6 +576,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -502,6 +579,8 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      }, this._options.cookieRefreshInterval);
                  }
                  this.getEndpoints((err, endpoints) => {
@@ -133,7 +136,7 @@ index 6f4cf22..b2b4697 100644
                      if (!err && endpoints && endpoints.websiteApiUrl) {
                          this.endpoints = endpoints;
                          this.baseUrl = endpoints.websiteApiUrl.replace(/^https?:\/\//, '');
-@@ -512,12 +588,14 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -512,12 +591,14 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      }
                      this.prepare(() => {
                          if (this._options.useWsMqtt || this._options.usePushConnection) {
@@ -149,7 +152,7 @@ index 6f4cf22..b2b4697 100644
          };
          getCookie(continueWithCookie);
      }
-@@ -849,8 +927,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -849,8 +930,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
              destinationUserId: destinationUserId,
              activityTimestamp: Date.now(),
          });
@@ -161,7 +164,7 @@ index 6f4cf22..b2b4697 100644
              this.getPushedActivities();
          }, 4000);
      }
-@@ -865,18 +946,23 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -865,18 +949,23 @@ class AlexaRemote extends node_events_1.EventEmitter {
              this.alexahttp2Push.disconnect();
              this.alexahttp2Push = null;
          }
@@ -185,7 +188,7 @@ index 6f4cf22..b2b4697 100644
              this.emit('ws-connect');
          });
          this.alexahttp2Push.on('unexpected-response', (msg) => {
-@@ -884,6 +970,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -884,6 +973,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
              this.emit('ws-unknown-message', msg);
          });
          this.alexahttp2Push.on('command', (command, payload) => {
@@ -193,7 +196,7 @@ index 6f4cf22..b2b4697 100644
              this.emit('command', { command: command, payload: payload });
              // Convert the push commands into own events with a flat payload
              switch (command) {
-@@ -1607,38 +1694,51 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1607,38 +1697,51 @@ class AlexaRemote extends node_events_1.EventEmitter {
          }
          const _path = path;
          const _callback = callback;
@@ -251,7 +254,7 @@ index 6f4cf22..b2b4697 100644
      }
      /**
       * Executes the HTTPS request without authentication check. Handles gzip/deflate encoded responses,
-@@ -1652,8 +1752,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1652,8 +1755,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
       * @param callback called with (error, result)
       * @param flags request options (method, data, headers, timeout, ...)
       */
@@ -264,7 +267,7 @@ index 6f4cf22..b2b4697 100644
          const handleResponse = (err, res, body) => {
              if (flags.failOnHttpError) {
                  const statusCode = res.statusCode ?? 0;
-@@ -1665,6 +1768,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1665,6 +1771,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      if (retryAfter !== undefined) {
                          failure.retryAfter = retryAfter;
                      }
@@ -272,7 +275,7 @@ index 6f4cf22..b2b4697 100644
                      return callback(failure, null);
                  }
                  if (err) {
-@@ -1673,22 +1777,26 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1673,22 +1780,26 @@ class AlexaRemote extends node_events_1.EventEmitter {
              }
              if (!err && typeof res.statusCode === 'number' && res.statusCode === 401) {
                  this._options.logger?.('Alexa-Remote: Response: 401 Unauthorized');
@@ -300,7 +303,7 @@ index 6f4cf22..b2b4697 100644
                  return callback(null, body);
              }
              let ret;
-@@ -1698,6 +1806,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1698,6 +1809,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
              catch {
                  if (typeof res.statusCode === 'number' && res.statusCode >= 500 && res.statusCode < 510) {
                      this._options.logger?.(`Alexa-Remote: Response: Status: ${res.statusCode}`);
@@ -308,7 +311,7 @@ index 6f4cf22..b2b4697 100644
                      callback(new Error('no body'), null);
                      callback = null;
                      return;
-@@ -1713,9 +1822,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1713,9 +1825,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
                          delay += 20000 + Math.floor(Math.random() * 30000);
                      }
                      this._options.logger?.(`Alexa-Remote: rate exceeded response ... Retrying once in ${delay}ms`);
@@ -321,7 +324,7 @@ index 6f4cf22..b2b4697 100644
                  callback?.(new Error('no JSON'), body);
                  callback = null;
                  return;
-@@ -1734,9 +1845,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1734,9 +1848,11 @@ class AlexaRemote extends node_events_1.EventEmitter {
                      delay += 20000 + Math.floor(Math.random() * 30000);
                  }
                  this._options.logger?.(`Alexa-Remote: rate exceeded response ... Retrying once in ${delay}ms`);
@@ -334,7 +337,7 @@ index 6f4cf22..b2b4697 100644
              callback(null, ret);
              callback = null;
          };
-@@ -1805,13 +1918,20 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1805,13 +1921,20 @@ class AlexaRemote extends node_events_1.EventEmitter {
          let req;
          let responseReceived = false;
          try {
@@ -355,7 +358,7 @@ index 6f4cf22..b2b4697 100644
                      if (typeof callback === 'function') {
                          const resBuffer = Buffer.concat(chunks);
                          const encoding = res.headers['content-encoding'];
-@@ -1850,6 +1970,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1850,6 +1973,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
          catch (err) {
              this._options.logger?.(`Alexa-Remote: Response: Exception: ${err}`);
              if (typeof callback === 'function' /* && callback.length >= 2*/) {
@@ -363,7 +366,7 @@ index 6f4cf22..b2b4697 100644
                  callback(err, null);
                  callback = null;
              }
-@@ -1858,6 +1979,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1858,6 +1982,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
          req.on('error', e => {
              this._options.logger?.(`Alexa-Remote: Response: Error: ${e}`);
              if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
@@ -371,7 +374,7 @@ index 6f4cf22..b2b4697 100644
                  callback(e, null);
                  callback = null;
              }
-@@ -1865,6 +1987,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1865,6 +1990,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
          req.on('timeout', () => {
              if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
                  this._options.logger?.('Alexa-Remote: Response: Timeout');
@@ -379,7 +382,7 @@ index 6f4cf22..b2b4697 100644
                  callback(new Error('Timeout'), null);
                  callback = null;
              }
-@@ -1872,6 +1995,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1872,6 +1998,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
          req.on('close', () => {
              if (!responseReceived && typeof callback === 'function' /* && callback.length >= 2*/) {
                  this._options.logger?.('Alexa-Remote: Response: Closed');
@@ -387,7 +390,7 @@ index 6f4cf22..b2b4697 100644
                  callback(new Error('Connection Closed'), null);
                  callback = null;
              }
-@@ -1879,6 +2003,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1879,6 +2006,7 @@ class AlexaRemote extends node_events_1.EventEmitter {
          if (flags?.data) {
              req.write(flags.data);
          }
@@ -395,7 +398,7 @@ index 6f4cf22..b2b4697 100644
          req.end();
      }
      /// Public
-@@ -1890,18 +2015,24 @@ class AlexaRemote extends node_events_1.EventEmitter {
+@@ -1890,18 +2018,24 @@ class AlexaRemote extends node_events_1.EventEmitter {
       */
      checkAuthentication(callback) {
          // If we don't have a cookie assigned, we can't be authenticated
@@ -422,10 +425,10 @@ index 6f4cf22..b2b4697 100644
          }
      }
 diff --git a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
-index 0a648f0..2eea836 100644
+index 0a648f0..914985b 100644
 --- a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
 +++ b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
-@@ -48,6 +48,40 @@ function findJsonEnd(buffer, start) {
+@@ -48,6 +48,41 @@ function findJsonEnd(buffer, start) {
      }
      return -1;
  }
@@ -438,6 +441,8 @@ index 0a648f0..2eea836 100644
 +    const id = `${traceStartMs}/${++pushAttemptCount}`;
 +    function log(event, fields = {}) {
 +        try {
++            // A measurement may start or stop while this stream stays open.
++            if (traceByPushClient.get(push) !== log || !push._options?.pushTraceWindow?.(push)) return;
 +            console.info('[Applestrudel:http2] ' + JSON.stringify({ at: Date.now(), seq: ++pushTraceSequence, id, event, ...fields }));
 +        } catch { /* Logging must not affect the connection. */ }
 +    }
@@ -462,11 +467,10 @@ index 0a648f0..2eea836 100644
 +        stream.once('close', () => log('stream.close', { rstCode: stream.rstCode ?? null }));
 +    } catch { log('stream.observe.failed'); }
 +}
-+try { console.info('[Applestrudel:http2] ready v1'); } catch { /* No effect on loading. */ }
  class AlexaHttp2Push extends node_events_1.EventEmitter {
      _options;
      /** True after disconnect() was called: no reconnects anymore */
-@@ -99,6 +133,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -99,6 +134,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
       * and `unexpected-response` (message).
       */
      connect() {
@@ -475,7 +479,7 @@ index 0a648f0..2eea836 100644
          this.update_access_token((err, token) => {
              if (this.stop) {
                  // The push was disconnected while the token request was in
-@@ -145,12 +181,25 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -145,12 +182,25 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                  'accept-encoding': 'gzip',
                  'user-agent': 'okhttp/4.3.2-SNAPSHOT',
              };
@@ -501,7 +505,7 @@ index 0a648f0..2eea836 100644
                  this.closeConnection();
                  this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Close: ${code}: ${reason}`);
                  if (this.stop) {
-@@ -176,7 +225,12 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -176,7 +226,12 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                      this.emit('disconnect', true, `Retry Connection in ${retryDelay}s`);
                  }
              };
@@ -515,7 +519,7 @@ index 0a648f0..2eea836 100644
                  if (err) {
                      return;
                  } // the close event or a timeout ends the connection
-@@ -184,6 +238,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -184,6 +239,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                      clearTimeout(this.pongTimeout);
                      this.pongTimeout = null;
                  }
@@ -523,7 +527,7 @@ index 0a648f0..2eea836 100644
                  this.connectionActive = true;
                  if (resetErrorCount) {
                      this.errorRetryCounter = 0;
-@@ -192,7 +247,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -192,7 +248,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                      clearTimeout(this.initTimeout);
                      this.initTimeout = null;
                      this._options.logger?.('Alexa-Remote HTTP2-PUSH: Initialization completed');
@@ -532,7 +536,7 @@ index 0a648f0..2eea836 100644
                  }
              };
              if (err) {
-@@ -201,11 +256,15 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -201,11 +257,15 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              }
              try {
                  this.client = node_http2_1.default.connect(`https://${host}`, () => {
@@ -548,7 +552,7 @@ index 0a648f0..2eea836 100644
                      }
                      catch (error) {
                          this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Request ${error.message}`);
-@@ -214,7 +273,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -214,7 +274,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          }
                          return;
                      }
@@ -561,7 +565,7 @@ index 0a648f0..2eea836 100644
                          if (headers[':status'] === 403) {
                              this._options.logger?.('Alexa-Remote HTTP2-PUSH: Error 403 .... refresh token');
                              this.update_access_token(() => {
-@@ -224,13 +287,20 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -224,13 +288,20 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          else if (headers[':status'] !== 200) {
                              onHttp2Close(headers[':status']);
                          }
@@ -583,7 +587,7 @@ index 0a648f0..2eea836 100644
                              this.pingPongInterval = setInterval(() => {
                                  if (!this.stream || !this.client) {
                                      return;
-@@ -241,7 +311,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -241,7 +312,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                                      onHttp2Close('Timeout', 'No Pong received after 30s');
                                  }, 30000);
                                  try {
@@ -592,7 +596,7 @@ index 0a648f0..2eea836 100644
                                  }
                                  catch (error) {
                                      this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Ping ${error.message}`);
-@@ -261,7 +331,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -261,7 +332,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                              }
                              const message = buffer.toString('utf8', start, end);
                              buffer = buffer.subarray(end);
@@ -601,7 +605,7 @@ index 0a648f0..2eea836 100644
                          }
                          buffer = Buffer.alloc(0);
                      });
-@@ -274,6 +344,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -274,6 +345,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          onHttp2Close(error.code, error.message);
                      });
                  });
@@ -610,7 +614,7 @@ index 0a648f0..2eea836 100644
                  this.client.on('close', () => onHttp2Close());
                  this.client.on('error', (error) => {
                      this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Client-Error: ${error}`);
-@@ -321,6 +393,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -321,6 +394,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
      }
      /** Emits a `command` event for each `directive.payload.renderingUpdates[].resourceMetadata` of a push message. */
      handleMessage(message) {
@@ -618,7 +622,7 @@ index 0a648f0..2eea836 100644
          let data;
          try {
              data = JSON.parse(message);
-@@ -329,6 +402,16 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -329,6 +403,16 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              this.emitSafely('unexpected-response', `Could not parse json: ${message}: ${err.message}`);
              return;
          }
@@ -635,7 +639,7 @@ index 0a648f0..2eea836 100644
          const renderingUpdates = data?.directive?.payload?.renderingUpdates;
          if (!Array.isArray(renderingUpdates)) {
              this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Unexpected Response: Could not find renderingUpdates in json: ${message}`);
-@@ -352,6 +435,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -352,6 +436,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              }
              this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Command ${command}: ${JSON.stringify(payload, null, 4)}`);
              this.errorRetryCounter = 0;
@@ -643,7 +647,7 @@ index 0a648f0..2eea836 100644
              this.emitSafely('command', command, payload);
          });
      }
-@@ -359,6 +443,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -359,6 +444,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
       * Closes the push connection and stops all reconnect attempts.
       */
      disconnect() {
@@ -651,7 +655,7 @@ index 0a648f0..2eea836 100644
          if (this.reconnectTimeout) {
              clearTimeout(this.reconnectTimeout);
              this.reconnectTimeout = null;
-@@ -379,6 +464,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -379,6 +465,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
          this.pongTimeout = null;
          this.connectionActive = false;
          const { client, stream } = this;
