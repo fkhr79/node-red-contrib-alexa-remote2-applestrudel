@@ -4,7 +4,7 @@
 		"files": {
 			"alexa-cookie.js": {
 				"original": "f6779d23db7ff3353f29ed73c895f014d2b72ed63ee8dcc1961e182552331f21",
-				"patched": "7816e1845a25f138124089269338073af16f8968128cc0c87a4da0848d817080"
+				"patched": "50dad4e9daaa5ab2dc3ad48f2e5d441add45d2eaaacc052c98d2f694971065d9"
 			},
 			"lib/proxy.js": {
 				"original": "b91c9106d60c2f26b02d6ac3bcc45c765207a4d4004eb30db69e679e2cf31371",
@@ -12,7 +12,7 @@
 			},
 			"guarded-refresh.js": {
 				"from": "alexa-cookie.js",
-				"patched": "94b65d1bbae30144d47952bed029f55bb478cf78ffcf431ed01641685f275e62"
+				"patched": "61aeba87ec6cc633caaad8aac4e8e64dd26abdbcac9e8973b128a75b6b13996f"
 			}
 		}
 	},
