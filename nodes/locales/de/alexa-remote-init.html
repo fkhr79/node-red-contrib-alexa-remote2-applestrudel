@@ -13,6 +13,7 @@ Jede eingehende Nachricht löst die gewählte **Option** aus. Meist genügt ein 
 - **Initialise**, **Fresh Authentication** und **Refresh Cookie** können private Anmeldedaten in `msg.payload` liefern. Den Ausgang nur bei Bedarf verbinden, nie mit Debug oder einem Protokoll.
 - **Update Cached State** und **Reset** senden eine Nachricht mit `msg.payload` gleich `undefined`, also weder die ursprünglichen Daten noch eine Geräteliste.
 - **Interval Info** liefert `msg.payload.message` sowie `start` und `end` (Unix-Zeit in Millisekunden) und `interval` (Dauer in Millisekunden). Die Berechnung belegt nicht, dass der Timer läuft.
+- **Regional Diagnostics** liefert in einem neuen `msg.payload` die Kontoeinstellungen (`configured`), beobachtete Server (`detected`) und Ergebnisse (`verification`). Eingabefelder werden nicht weitergegeben.
 - **Push Diagnostics** liefert in einem neuen `msg.payload` den Status und verfügbare Messwerte ohne Eingabefelder, Nachrichteninhalte oder Gerätekennungen. Für diese Option einen eigenen Alexa Init verwenden und nur dessen Ausgang mit Debug verbinden.
 
 ### Details
@@ -23,6 +24,14 @@ Jede eingehende Nachricht löst die gewählte **Option** aus. Meist genügt ein 
 - **Update Cached State** erfordert `ready`. Lädt unter anderem Geräte, Benachrichtigungen und Routinen ohne neue Anmeldung. Bei Erfolg bleibt der bisherige Zeitplan erhalten. Für die Gerätedaten selbst Alexa Echo → Get → Device verwenden.
 - **Reset** beendet die Sitzung, den Ereignisempfang und die automatische Erneuerung für alle Nodes dieses Kontos. Die Proxy-Datei bleibt erhalten. Mit **Initialise** erneut verbinden.
 - **Interval Info** zeigt nur die Zeitberechnung. Die Angabe ist nur bei geplanter Erneuerung sinnvoll und sagt nichts über den Verbindungszustand aus.
+
+#### Regional Diagnostics
+
+Einen eigenen Alexa Init mit Debug verbinden und per Inject einen Zeitstempel senden. Die Diagnose liest nur vorhandene Beobachtungen aus. Sie löst weder eine Anmeldung noch einen Verbindungsaufbau oder eine Anfrage aus.
+
+- `configured` mit dem Marktplatz `detected.amazonPage` aus den Anmeldedaten und dem von Amazon zugewiesenen Server `detected.websiteApiHost` vergleichen. Erst eine erfolgreiche HTTP-Antwort mit Geräteliste bestätigt `detected.serviceHost`.
+- Bei aktivierten **Events** bestätigt HTTP 200 den Server `detected.pushHost`. Erst ein auf dieser Verbindung erkannter Befehl belegt den Ereignisempfang. `verification.volumeEvents` vor und nach einer Lautstärkeänderung am Echo vergleichen. Dieser Zähler gilt für das gesamte Konto und beginnt bei jeder neuen Push-Verbindung von vorn.
+- `verification.deviceQuery`, `pushConnection` und `pushEvents` zeigen getrennte Ergebnisse. `unseen` bedeutet, dass der Nachweis fehlt, nicht dass ein Fehler vorliegt. Bei `disabled` sind **Events** ausgeschaltet. Fehlende Werte erscheinen als `null`, unbekannte Einstellungen und Server als `other`.
 
 #### Push Diagnostics
 

@@ -178,6 +178,8 @@ function pushTransport(t, expectedBearer) {
 		queueMicrotask(connected);
 		return Object.assign(new EventEmitter(), {
 			request(headers) {
+				stream.session = this;
+				stream.sentHeaders = { ':authority': headers[':authority'] };
 				if (expectedBearer) stream.authorized = headers.authorization === `Bearer ${expectedBearer()}`;
 				stream.headers = { ...headers };
 				return stream;
@@ -577,6 +579,36 @@ test('Events off rejects a late 401 from a device request started during browser
 	}, { result: '401 Unauthorized', current: true, requests: [] });
 });
 
+test('regional: a successful device reply from the previous sign-in cannot confirm the new region', async t => {
+	const realRequest = https.request;
+	const flow = fixture(t);
+	await signIn(flow);
+	const client = flow.owner.alexa;
+	const regional = mount(t, 'init', flow.owner, { option: 'regionalDiagnostics' });
+	const login = Promise.withResolvers();
+	replaceRegistration(flow);
+	flow.replies['/auth/register'].hold = login.promise;
+	client.generateCookie(undefined, undefined, (err, data) => { if (!err) client.setCookie(data); });
+	assert.equal(flow.requests.at(-1).path, '/auth/register');
+
+	// This request still uses the previous login. Build a real ClientRequest
+	// but hold it at the agent so it cannot open a socket.
+	let held;
+	t.mock.method(https.globalAgent, 'addRequest', request => { held = request; });
+	https.request.mock.mockImplementationOnce(realRequest);
+	const previous = client.cookieData;
+	const pending = client.getDevicesPromise();
+	assert.equal(held.path.split('?')[0], devices);
+	await release(login);
+	assert.ok(client.cookieData !== previous);
+	const reply = Object.assign(Readable.from([Buffer.from('{"devices":[]}')]), { headers: {}, statusCode: 200 });
+	held.emit('response', reply);
+	assert.deepEqual(await pending, { devices: [] });
+	await regional.input({});
+	assert.equal(regional.sent[0].payload.verification.deviceQuery, 'unseen');
+	assert.equal(regional.sent[0].payload.detected.serviceHost, null);
+});
+
 test('a routine refresh started during browser sign-in cannot restore the previous registration', async t => {
 	const flow = await refreshFixture(t);
 	const { client, requests, replies, first, puts, streams } = flow;
@@ -791,11 +823,16 @@ for (const status of [403, 503]) {
 		flow.owner.usePushConnection = true;
 		t.mock.timers.enable({ apis: ['setTimeout'] });
 		await signIn(flow);
+		const regional = mount(t, 'init', flow.owner, { option: 'regionalDiagnostics' });
 		streams[0].emit('response', { ':status': status });
+		await regional.input({});
+		assert.equal(regional.sent[0].payload.verification.pushConnection, 'failed');
 		t.mock.timers.tick(1000);
 		await new Promise(setImmediate);
 		assert.ok(!flow.requests.some(r => r.path === capabilities));
 		streams[1].emit('response', { ':status': 200 });
+		await regional.input({});
+		assert.equal(regional.sent[1].payload.detected.pushHost, 'bob-dispatch-prod-eu.amazon.com');
 		assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
 	});
 }
@@ -1083,6 +1120,7 @@ for (const [stage, timing] of [
 
 test('a push restart during marketplace lookup cannot claim the new registration', async t => {
 	const flow = fixture(t);
+	const regional = mount(t, 'init', flow.owner, { option: 'regionalDiagnostics' });
 	const streams = pushTransport(t);
 	flow.owner.usePushConnection = true;
 	await signIn(flow);
@@ -1095,15 +1133,46 @@ test('a push restart during marketplace lookup cannot claim the new registration
 	await new Promise(setImmediate);
 	streams.at(-1).emit('response', { ':status': 200 });
 	assert.ok(!flow.requests.some(r => r.path === capabilities));
+	await regional.input({});
+	assert.equal(regional.sent[0].payload.verification.pushConnection, 'unseen');
 	await release(held);
 	client.initPushConnection(); // a genuine reconnect before the first successful response
 	await new Promise(setImmediate);
 	streams.at(-1).emit('response', { ':status': 200 });
 	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
+	await regional.input({});
+	assert.equal(regional.sent[1].payload.verification.pushConnection, 'passed');
+});
+
+test('regional: an earlier push retry cannot confirm a new login waiting for its endpoint', async t => {
+	const flow = fixture(t);
+	const streams = pushTransport(t);
+	flow.owner.usePushConnection = true;
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await signIn(flow);
+	const regional = mount(t, 'init', flow.owner, { option: 'regionalDiagnostics' });
+	const client = flow.owner.alexa;
+	const held = Promise.withResolvers();
+	client.getEndpoints.mock.mockImplementationOnce(callback => held.promise.then(() => callback(null, {})));
+	streams[0].emit('response', { ':status': 503 });
+	await signInAgain(client);
+	assert.equal(client.getEndpoints.mock.callCount(), 2);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	streams[1].emit('response', { ':status': 200 });
+	await regional.input({});
+	assert.equal(regional.sent[0].payload.verification.pushConnection, 'unseen');
+	assert.ok(!flow.requests.some(r => r.path === capabilities));
+	await release(held);
+	streams[2].emit('response', { ':status': 200 });
+	await regional.input({});
+	assert.equal(regional.sent[1].payload.verification.pushConnection, 'passed');
+	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
 });
 
 test('a retry and a late browser registration cannot revive a superseded PUT', async t => {
 	const flow = fixture(t);
+	const regional = mount(t, 'init', flow.owner, { option: 'regionalDiagnostics' });
 	const streams = pushTransport(t);
 	flow.owner.usePushConnection = true;
 	t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -1118,6 +1187,9 @@ test('a retry and a late browser registration cannot revive a superseded PUT', a
 	await new Promise(setImmediate);
 	streams[1].emit('response', { ':status': 200 });
 	assert.ok(!flow.requests.some(r => r.path === capabilities));
+	await regional.input({});
+	assert.equal(regional.sent[0].payload.verification.pushConnection, 'unseen');
+	assert.equal(regional.sent[0].payload.detected.pushHost, null);
 
 	await signInAgain(client);
 	held.resolve();
@@ -1126,6 +1198,8 @@ test('a retry and a late browser registration cannot revive a superseded PUT', a
 	assert.ok(!flow.requests.some(r => r.path === capabilities));
 	streams[2].emit('response', { ':status': 200 });
 	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
+	await regional.input({});
+	assert.equal(regional.sent[1].payload.verification.pushConnection, 'passed');
 });
 
 for (const status of [403, 503]) {
