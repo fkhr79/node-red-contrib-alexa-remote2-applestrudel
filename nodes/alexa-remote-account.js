@@ -469,6 +469,12 @@ module.exports = function (RED) {
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
 			config.pushTraceWindow = push => traceWindow(alexa, push);
+			// One safe info line per capability response, even outside a diagnostic window.
+			config.onCapabilityResponse = (method, status) => {
+				if ((method === 'PUT' || method === 'GET') && Number.isInteger(status) && status >= 100 && status <= 599) {
+					this.logCb(`Capabilities ${method}: HTTP ${status}`);
+				}
+			};
 			// Both libraries log sign-in data, including unprefixed JSON. Never forward
 			// arbitrary lines to Debug, even when the diagnostic window is closed.
 			config.logger = line => {
