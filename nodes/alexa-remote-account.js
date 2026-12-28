@@ -5,7 +5,7 @@ const EventEmitter = require('events');
 
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
-const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
+const { createAttemptLog, recordRegistration, traceWindow } = require('../lib/push-diagnostics');
 const { watchPush } = require('../lib/regional-diagnostics');
 const { cancel: cancelPushRegistration } = require('../lib/push-registration');
 const pjson = require('../package.json')
@@ -468,6 +468,7 @@ module.exports = function (RED) {
 
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
+			config.pushTraceWindow = push => traceWindow(alexa, push);
 			// Both libraries log sign-in data, including unprefixed JSON. Never forward
 			// arbitrary lines to Debug, even when the diagnostic window is closed.
 			config.logger = line => {

@@ -1042,6 +1042,39 @@ test('reset and browser sign-in never stop the shared cookie proxy', async t => 
 	assert.equal(stop.mock.callCount(), 0);
 });
 
+for (const fallback of ['disabled', 'success', 'failure']) {
+	test(`password rejection with browser fallback: ${fallback}`, async t => {
+		const { owner, replies, requests, port, ports, rebind } = await loopbackProxy(t);
+		owner.resetAlexa();
+		requests.length = 0;
+		const config = {
+			email: 'fixture', password: 'fixture', macDms: {}, amazonPage: 'amazon.co.uk',
+			cookieRefreshInterval: 0, proxyOwnIp: '127.0.0.1', proxyPort: port,
+		};
+		replies[''] = {};
+		replies['/ap/signin'] = [{ headers: { 'set-cookie': ['session-id=browser; Path=/; HttpOnly'] } }, {}];
+		if (fallback !== 'disabled') {
+			const held = Promise.withResolvers();
+			if (fallback === 'failure') replies['/auth/register'] = { statusCode: 400, body: {} };
+			replies['/auth/register'].hold = held.promise;
+			const listening = Promise.withResolvers();
+			const login = owner.alexa.initExt({ ...config, setupProxy: true }, listening.resolve);
+			assert.equal(await Promise.race([listening.promise, login]), `http://127.0.0.1:${port}`);
+			assert.equal(requests.at(-1).path, '/auth/register');
+			await assert.rejects(rebind(), { code: 'EADDRINUSE' });
+			const result = fallback === 'failure' ? assert.rejects(login, /No tokens in Register response/) : login;
+			await release(held);
+			await result;
+		} else {
+			Object.assign(owner, { authMethod: 'password', credentials: config, proxyPort: port });
+			await assert.rejects(owner.initAlexa(), /Account initialisation failed/);
+			assert.deepEqual(requests.map(r => r.path), ['', '/ap/signin', '/ap/signin']);
+		}
+		assert.deepEqual(ports, fallback === 'disabled' ? [port] : [port, port]);
+		await rebind();
+	});
+}
+
 for (const method of ['password', 'browser with Events off']) {
 	test(`${method} sign-in and reset never take over a shared cookie proxy`, async t => {
 		const { owner, replies } = fixture(t);
@@ -1399,7 +1432,59 @@ test('a replaced stream and a reset client cannot release the pending PUT', asyn
 	assert.ok(!flow.requests.some(r => r.path === capabilities));
 });
 
+function captureTraces(t) {
+	const traces = [];
+	t.mock.method(console, 'info', line => {
+		const match = typeof line === 'string' && line.match(/^\[Applestrudel:(auth|http2)\] /);
+		if (match) traces.push(match[1]);
+	});
+	return traces;
+}
+
+test('detailed traces follow only the measured account, including an already open stream', async t => {
+	const traces = captureTraces(t);
+	const { owner, createAccount } = fixture(t);
+	const streams = pushTransport(t);
+	const other = createAccount();
+	owner.cookieFile = other.cookieFile = '';
+	other.usePushConnection = true;
+	const read = await measure(t, owner);
+	await owner.initAlexa();
+	streams[0].emit('response', { ':status': 200 });
+	assert.ok(traces.includes('auth') && traces.includes('http2'));
+	traces.length = 0;
+	await other.initAlexa();
+	streams[1].emit('response', { ':status': 200 });
+	assert.deepEqual(traces, []);
+	await read('stop');
+	const data = () => streams[0].emit('data', Buffer.from('------boundary01\r\n'));
+	data();
+	assert.deepEqual(traces, []);
+	assert.equal((await read('start')).status, 'running');
+	data();
+	assert.ok(traces.includes('http2'));
+});
+
+test('a delayed authentication reply cannot write into a new diagnostic window', async t => {
+	const traces = captureTraces(t);
+	const { owner, streams, replies } = freshPush(t);
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	streams[0].emit('response', { ':status': 200 });
+	const held = Promise.withResolvers();
+	replies['/api/customer-status'].hold = held.promise;
+	traces.length = 0;
+	const check = owner.alexa.checkAuthenticationExt();
+	assert.ok(traces.includes('auth'));
+	assert.equal((await read('start')).status, 'running');
+	traces.length = 0;
+	await release(held);
+	assert.equal(await check, true);
+	assert.deepEqual(traces, []);
+});
+
 test('stopping diagnostics during connection setup does not cancel the original registration', async t => {
+	const traces = captureTraces(t);
 	const flow = fixture(t);
 	const streams = pushTransport(t);
 	const read = await measure(t, flow.owner);
@@ -1407,10 +1492,12 @@ test('stopping diagnostics during connection setup does not cancel the original 
 	t.mock.method(Remote.prototype, 'updateApiBearerToken', callback => { resume = callback; });
 	await signIn(flow);
 	assert.equal((await read('stop')).registrationResult, 'unseen');
+	traces.length = 0;
 	resume(null);
 	await new Promise(setImmediate);
 	streams[0].emit('response', { ':status': 200 });
 	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
+	assert.deepEqual(traces, []);
 });
 
 test('a synchronous transport failure does not escape the stream handler or trigger another PUT', async t => {
