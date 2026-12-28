@@ -114,20 +114,41 @@ Open a new **Alexa Routine** node and click the edit button next to **Account**.
 
 ### Regional settings
 
-Choose the row for the Amazon marketplace linked to your Alexa account, which may differ from where you live. **Page** is the Amazon site you sign in to. **Service Host** is the server the node contacts. Enter both without `https://`. The US row shows the defaults.
+Choose the Amazon marketplace linked to your Alexa account, which may differ from where you live.
 
-| Region | Service Host          | Page            | Language |
-|--------|-----------------------|-----------------|----------|
-| USA    | pitangui.amazon.com   | amazon.com      | en-US    |
-| UK     | alexa.amazon.co.uk    | amazon.co.uk    | en-GB    |
-| GER    | layla.amazon.de       | amazon.de       | de-DE    |
-| FR     | layla.amazon.de       | amazon.fr       | fr-FR    |
-| ITA    | alexa.amazon.it       | amazon.it       | it-IT    |
-| AUS    | alexa.amazon.com.au   | amazon.com.au   | en-AU    |
-| ES     | alexa.amazon.es       | amazon.es       | es-ES    |
-| BR     | alexa.amazon.com.br   | amazon.com.br   | pt-BR    |
+- **Service Host** — the initial server Applestrudel uses to communicate with Alexa.
+- **Page** — the Amazon marketplace associated with your account.
+- **Language** — the language used for Alexa requests.
 
-These are starting values. Amazon can direct your account to a different server after sign-in. If the log says `amazonPage corrected`, Applestrudel is using the marketplace from your saved sign-in data instead of **Page**.
+Enter both **Service Host** and **Page** without `https://`. Where multiple values are listed, choose only one. Start with the first service host unless you have a reason to use the alternative.
+
+| Region | Service Host | Page | Language |
+|---|---|---|---|
+| United States | `pitangui.amazon.com`<br>`alexa.amazon.com` ¹ | `amazon.com` | `en-US` |
+| United Kingdom | `alexa.amazon.co.uk` | `amazon.co.uk` | `en-GB` |
+| Germany | `layla.amazon.de`<br>`alexa.amazon.de` ¹ | `amazon.de` | `de-DE` |
+| France | `layla.amazon.de`<br>`alexa.amazon.fr` ¹ | `amazon.fr` | `fr-FR` |
+| Italy | `alexa.amazon.it` | `amazon.it` | `it-IT` |
+| Australia | `alexa.amazon.com.au` | `amazon.com.au` | `en-AU` |
+| Spain | `alexa.amazon.es` | `amazon.es` | `es-ES` |
+| Brazil | `alexa.amazon.com.br` | `amazon.com.br` | `pt-BR` |
+| Canada | `alexa.amazon.ca` ¹ | `amazon.ca` | `en-CA` or `fr-CA` |
+| India | `alexa.amazon.in` ¹ | `amazon.in` | `en-IN` or `hi-IN` |
+| Japan | `alexa.amazon.co.jp` ¹ | `amazon.co.jp` | `ja-JP` |
+| Mexico | `alexa.amazon.com.mx` ¹ | `amazon.com.mx` | `es-MX` |
+| Netherlands | `alexa.amazon.nl` ¹ | `amazon.nl` | `en-GB` or `de-DE` |
+
+¹ These service hosts were identified in the Alexa Android app and confirmed to be reachable via HTTPS. Their functionality with authenticated Applestrudel accounts has not yet been verified. Language codes are suggestions, not mandatory settings.
+
+New Alexa Account nodes are preconfigured with US settings, regardless of your location. Choose the settings that match the Amazon marketplace linked to your Alexa account. If your existing configuration works, there is no need to change it.
+
+**Automatic server selection**
+
+These settings are starting values. Amazon can direct your account to a different server after sign-in. If the log says `amazonPage corrected`, Applestrudel is using the marketplace from your saved sign-in data instead of **Page**.
+
+Leave **Push Dispatch Host** blank to enable automatic selection of the push server.
+
+> **Help improve this list:** If you successfully use one of the service hosts marked with ¹, please share your regional settings and whether device discovery and real-time events work in a [GitHub issue](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/issues).
 
 ### Sign in
 
