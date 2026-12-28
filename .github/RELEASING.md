@@ -23,11 +23,11 @@ build automatically unless scripts are disabled. The release workflow builds exp
 packing. Install the **tarball**, not the checkout: consumers need no build tool or install hook.
 
 The exact versions are pinned in `package.json` and `package-lock.json`. The two patches in
-`patches/` apply to those npm packages. With Events enabled, browser sign-in and native cookie
-renewal use `guarded-refresh.js`, generated from the patched cookie library with one additional
-check before HTTPS dispatch. This stops requests after reset or replacement sign-in without
-changing the active request sequence. No code is rewritten at runtime. Both upstream licenses
-stay in the archive.
+`patches/` apply to those npm packages. The account node uses `guarded-refresh.js` for browser
+sign-in even with Events off. Native cookie renewal uses it only with Events enabled. The build
+generates this file from the patched cookie library by adding a check before each HTTPS request.
+The check stops follow-up requests after reset or replacement sign-in without changing the
+active request sequence. No code is rewritten at runtime. Both upstream licenses stay in the archive.
 
 For an update, review the upstream changes and remove any hunks that are no longer necessary.
 Update both version pins, the lockfile and the original and expected SHA-256 values in

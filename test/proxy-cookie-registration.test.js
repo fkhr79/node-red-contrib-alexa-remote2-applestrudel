@@ -926,6 +926,42 @@ for (const path of ['/auth/register', '/ap/exchangetoken/cookies']) {
 	});
 }
 
+for (const action of ['reset', 'replacement sign-in']) {
+	test(`Events off: a late marketplace reply after ${action} sends no further requests`, async t => {
+		const flow = fixture(t);
+		const { owner, requests, replies } = flow;
+		const streams = pushTransport(t);
+		owner.usePushConnection = false;
+		await signIn(flow);
+		const client = owner.alexa;
+		const held = Promise.withResolvers();
+		// Only the interrupted sign-in would exchange cookies for the US marketplace.
+		const cookies = replies['/ap/exchangetoken/cookies'].body.response.tokens.cookies;
+		cookies['.amazon.com'] = cookies['.amazon.co.uk'];
+		replies['/api/users/me'] = [
+			{ body: { marketPlaceDomainName: 'www.amazon.com' }, hold: held.promise }, replies['/api/users/me'],
+		];
+		await signInAgain(client);
+		assert.equal(requests.at(-1).path, '/api/users/me');
+		if (action === 'reset') {
+			owner.resetAlexa();
+			assert.ok(client.disposedExt);
+		} else {
+			const replacement = replaceRegistration(flow);
+			await signInAgain(client);
+			assert.ok(client.cookieData.refreshToken === replacement.refresh_token);
+		}
+		const current = client.cookieData;
+		const refreshToken = current?.refreshToken;
+		const before = requests.length;
+		await release(held);
+		assert.deepEqual(requests.slice(before).map(r => r.host + r.path), []);
+		assert.ok(client.cookieData === current);
+		assert.ok(client.cookieData?.refreshToken === refreshToken);
+		assert.equal(streams.length, 0);
+	});
+}
+
 test('reset while waiting for the marketplace prevents any follow-up request', async t => {
 	const { client, owner, requests, replies, rebind } = await loopbackProxy(t);
 	const held = Promise.withResolvers();
