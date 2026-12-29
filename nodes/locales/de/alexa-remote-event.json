@@ -2,7 +2,7 @@
 	"tips": {
 		"ws-disconnect": "Meldet den Abbruch der Push-Verbindung. Der Wahrheitswert gibt an, ob ein neuer Versuch geplant ist, nicht den Grund des Abbruchs.",
 		"ws-error": "Meldet Fehler der Push-Verbindung, keine Fehler anderer Alexa-Nodes.",
-		"ws-connect": "Signalisiert den Aufbau der Push-Verbindung. Das Ereignis liefert keinen Payload-Wert.",
+		"ws-connect": "Meldet die Push-Bereitschaft, nicht den Empfang von Ereignissen. Das Ereignis liefert keinen Payload-Wert.",
 		"ws-unknown-message": "Leitet eine unbekannte Push-Nachricht weiter. Ihr Aufbau kann variieren.",
 		"ws-device-connection-change": "connectionState zeigt den Verbindungszustand eines einzelnen Geräts, nicht den des Kontos.",
 		"ws-bluetooth-state-change": "bluetoothEvent bezeichnet den Vorgang, bluetoothEventSuccess zeigt dessen Erfolg am Gerät.",

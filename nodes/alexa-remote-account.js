@@ -315,7 +315,6 @@ module.exports = function (RED) {
 
 		tools.assign(this, ['authMethod', 'proxyOwnIp', 'proxyPort', 'cookieFile', 'refreshInterval', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent'], input);
 		this.usePushConnection = input.usePushConnection === 'on';
-		const syncEnabled = input.synchronizeState === 'on';
 		this.autoQueryActivityOnTrigger = input.autoQueryActivityOnTrigger === "on";
 		this.autoInit  = input.autoInit  === 'on';
 		this.name = input.name;
@@ -469,6 +468,8 @@ module.exports = function (RED) {
 			const initError = message => {
 				cancelPushRegistration(alexa);
 				requireCurrent(alexa);
+				// Push may already be connected or retrying when the final account check fails.
+				alexa.alexahttp2Push?.disconnect();
 				this.initing = false;
 				return accountError(refreshing ? 'Account refresh failed.' : message);
 			};
@@ -476,7 +477,7 @@ module.exports = function (RED) {
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
 			config.pushTraceWindow = push => traceWindow(alexa, push);
-			if (this.usePushConnection && syncEnabled) {
+			if (this.usePushConnection) {
 				config.onStateSync = result => this.logCb(`SynchronizeState POST: ${result}`);
 			}
 			// One safe info line per capability response, even outside a diagnostic window.

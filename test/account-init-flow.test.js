@@ -419,7 +419,7 @@ test('push attempts do not credit a retry for a late ping, command or error from
 	const before = logs.slice();
 	assert.match(before.at(-1), /\/2: retry$/);
 
-	// alexa-remote2 9.0.0 still forwards these signals on the shared emitter.
+	// The old ping must not establish the new connection on the shared emitter.
 	const signals = [];
 	for (const event of ['ws-connect', 'command', 'ws-error', 'ws-disconnect']) {
 		client.on(event, () => signals.push(event));
@@ -429,7 +429,8 @@ test('push attempts do not credit a retry for a late ping, command or error from
 	first.emit('data', Buffer.from(JSON.stringify({ directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } })));
 	first.emit('error', new Error('private-error'));
 	first.emit('close');
-	assert.deepEqual(signals, ['ws-connect', 'command', 'ws-error']);
+	assert.deepEqual(signals, ['command', 'ws-error']);
+	assert.equal(push.isConnected(), false);
 	assert.equal(push.stream, streams[1]);
 	assert.deepEqual(logs, before);
 });

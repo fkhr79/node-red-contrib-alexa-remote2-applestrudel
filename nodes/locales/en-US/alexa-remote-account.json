@@ -8,7 +8,6 @@
 		"refreshInterval": "Days between reconnect attempts after a successful sign-in (default 3). Set 0 to disable the timer. After failure use Alexa Init → Initialise.",
 		"auto_on": "Connects when the account starts. No Inject is needed for startup.",
 		"auto_off": "The account stays disconnected until a message triggers Alexa Init → Initialise or Fresh Authentication.",
-		"synchronizeState": "With Events on, the next new browser sign-in reports a simulated phone state to Amazon once.",
 		"events_off": "Alexa Event cannot receive push events while Events is Off.",
 		"events_needed": "Device Activity needs Events as well. Turn Events on or turn Auto Query Activities off.",
 		"events_on": "Push events such as Volume Change are enabled. Turn on Auto Query Activities only for Device Activity.",

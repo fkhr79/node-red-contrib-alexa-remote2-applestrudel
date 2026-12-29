@@ -406,8 +406,107 @@ function fingerprint({ result }) {
 		.update(JSON.stringify([Object.entries(headers).sort(), body])).digest('hex');
 }
 
-test('state sync: only the accepted stream posts once after the deferred capability PUT completes', async t => {
-	const { owner, streams, replies } = freshPush(t, { synchronizeState: 'on' });
+function volumeFrame(volumeSetting) {
+	const payload = JSON.stringify({ dopplerId: { deviceSerialNumber: 'test-device' }, volumeSetting });
+	const resourceMetadata = JSON.stringify({ command: 'PUSH_VOLUME_CHANGE', payload });
+	return Buffer.from(JSON.stringify({ directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } }));
+}
+
+for (const outcome of ['ready', 'rejected', 'reset']) {
+	test(`browser push: events during account setup belong to that sign-in only (${outcome})`, async t => {
+		const { owner, streams } = freshPush(t);
+		const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+		const check = Promise.withResolvers();
+		t.mock.method(Remote.prototype, 'checkAuthenticationExt', () => check.promise);
+		const signIn = owner.initAlexa(undefined, true);
+		await new Promise(setImmediate);
+		const [stream] = streams;
+		assert.notEqual(owner.state.code, 'READY');
+		stream.emit('response', { ':status': 200 });
+		stream.emit('data', volumeFrame(34));
+		stream.emit('data', volumeFrame(35));
+		clearTimeout(owner.alexa.activityUpdateTimeout);
+		assert.deepEqual(volumes.sent, [], 'do not expose data before authentication');
+		if (outcome === 'reset') owner.resetAlexa();
+		check.resolve(outcome !== 'rejected');
+		if (outcome === 'ready') {
+			await signIn;
+			assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), [34, 35]);
+		} else {
+			await assert.rejects(signIn, /failed|aborted/i);
+			assert.deepEqual(volumes.sent, []);
+			assert.equal(owner.alexa.listenerCount('ws-volume-change'), 0);
+		}
+	});
+}
+
+test('push readiness: an early ping and real events do not complete the pending PUT or POST', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	const read = await measure(t, owner);
+	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+	const put = Promise.withResolvers();
+	replies[capabilities].hold = put.promise;
+	t.mock.timers.enable({ apis: ['setInterval'] });
+	await owner.initAlexa(undefined, true);
+	const client = owner.alexa;
+	const connected = t.mock.fn();
+	client.on('ws-connect', connected);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200 });
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	assert.equal(owner.state.code, 'READY');
+	assert.equal(client.isPushConnected(), false);
+	const opened = await read('report');
+	assert.equal(opened.initialPing, 'ack');
+	assert.equal(opened.registrationResult, 'pending');
+	assert.equal(opened.connected, false);
+	stream.emit('data', volumeFrame(36));
+	clearTimeout(client.activityUpdateTimeout);
+	assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), [36]);
+	await release(put);
+	const [post] = stream.posts;
+	post.emit('response', { ':status': 204 });
+	const waiting = await read('report');
+	assert.equal(waiting.registrationResult, 'http-ok');
+	assert.equal(waiting.stateSync, 'queued');
+	assert.equal(waiting.connected, false);
+	assert.equal(connected.mock.callCount(), 0);
+	post.emit('end');
+	t.mock.timers.tick(180000);
+	const ready = await read('stop');
+	assert.equal(ready.pingAcks, 2);
+	assert.equal(ready.stateSync, 'HTTP 204');
+	assert.equal(ready.connected, true);
+	assert.equal(ready.commands, 1);
+	assert.equal(connected.mock.callCount(), 1);
+	assert.equal(client.isPushConnected(), true);
+	assert.equal(stream.posts.length, 1);
+});
+
+test('push readiness: a late state response cannot complete a retry on the same client', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const connected = t.mock.fn();
+	owner.alexa.on('ws-connect', connected);
+	streams[0].emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = streams[0].posts;
+	post.emit('response', { ':status': 200 });
+	streams[0].emit('close');
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	streams[1].emit('response', { ':status': 200 });
+	post.emit('end');
+	assert.equal(owner.alexa.isPushConnected(), false);
+	assert.equal(connected.mock.callCount(), 0);
+	streams[1].emit('data', Buffer.from('------boundary01\r\n'));
+	assert.equal(connected.mock.callCount(), 1);
+	assert.deepEqual(streams.map(s => s.posts.length), [1, 0]);
+});
+
+test('state sync: a legacy off value cannot suppress the initial POST after a successful PUT', async t => {
+	const { owner, streams, replies } = freshPush(t, { synchronizeState: 'off' });
 	const put = Promise.withResolvers();
 	replies[capabilities].hold = put.promise;
 	await owner.initAlexa(undefined, true);
@@ -427,6 +526,7 @@ test('state sync: only the accepted stream posts once after the deferred capabil
 	assert.equal(http2.connect.mock.callCount(), 1);
 	post.emit('response', { ':status': 204 });
 	post.emit('end');
+	assert.equal(owner.alexa.isPushConnected(), true, 'sync completes without waiting for a ping or command');
 	stream.emit('response', { ':status': 200 });
 	await new Promise(setImmediate);
 	assert.equal(stream.posts.length, 1);
@@ -440,7 +540,7 @@ for (const [label, reply] of [
 	['unauthenticated PUT', { statusCode: 307, headers: { location: 'https://other.amazonalexa.com/end' } }],
 ]) {
 	test(`state sync: no POST after ${label}`, async t => {
-		const { owner, streams, replies, requests } = freshPush(t, { synchronizeState: 'on' });
+		const { owner, streams, replies, requests } = freshPush(t);
 		replies[capabilities] = reply;
 		replies['/end'] = { statusCode: 200 };
 		await owner.initAlexa(undefined, true);
@@ -453,7 +553,7 @@ for (const [label, reply] of [
 }
 
 test('state sync: a late PUT cannot post on the old stream or its retry on the same client', async t => {
-	const { owner, streams, replies } = freshPush(t, { synchronizeState: 'on' });
+	const { owner, streams, replies } = freshPush(t);
 	const put = Promise.withResolvers();
 	replies[capabilities].hold = put.promise;
 	t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -474,7 +574,7 @@ function stateLogs(owner) {
 }
 
 test('state sync: a timeout cancels only the POST; late responses cannot confirm or retry it', async t => {
-	const { owner, streams } = freshPush(t, { synchronizeState: 'on' });
+	const { owner, streams } = freshPush(t);
 	const logs = stateLogs(owner);
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await owner.initAlexa(undefined, true);
@@ -487,6 +587,8 @@ test('state sync: a timeout cancels only the POST; late responses cannot confirm
 	assert.equal(post.closed, true);
 	post.emit('end');
 	post.emit('error', new Error('not-for-log'));
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	assert.equal(owner.alexa.isPushConnected(), false);
 	assert.deepEqual(logs, ['SynchronizeState POST: queued', 'SynchronizeState POST: timeout, result unknown']);
 	assert.ok(!stream.destroyed);
 	assert.equal(stream.posts.length, 1);
@@ -494,7 +596,7 @@ test('state sync: a timeout cancels only the POST; late responses cannot confirm
 });
 
 test('state sync: three fresh logins get separate events, not a saved sign-in or a late acknowledgment', async t => {
-	const { owner, streams, replies } = freshPush(t, { synchronizeState: 'on' });
+	const { owner, streams, replies } = freshPush(t);
 	const logs = stateLogs(owner);
 	replies[capabilities] = { statusCode: 307, headers: { location: '/end' } };
 	replies['/end'] = { statusCode: 200 };
@@ -511,8 +613,11 @@ test('state sync: three fresh logins get separate events, not a saved sign-in or
 			assert.ok(late.closed);
 			late.emit('response', { ':status': 204 });
 			late.emit('end');
+			assert.equal(owner.alexa.isPushConnected(), false);
 			post.emit('response', { ':status': 403 });
 			post.emit('end');
+			streams[i].emit('data', Buffer.from('------boundary01\r\n'));
+			assert.equal(owner.alexa.isPushConnected(), false);
 		}
 	}
 	assert.equal(ids.size, 3);
@@ -525,7 +630,7 @@ test('state sync: three fresh logins get separate events, not a saved sign-in or
 });
 
 test('state sync: renewing the registration during the PUT invalidates the pending snapshot', async t => {
-	const { owner, streams, replies } = freshPush(t, { synchronizeState: 'on' });
+	const { owner, streams, replies } = freshPush(t);
 	const put = Promise.withResolvers();
 	replies[capabilities].hold = put.promise;
 	await owner.initAlexa(undefined, true);
@@ -536,7 +641,7 @@ test('state sync: renewing the registration during the PUT invalidates the pendi
 });
 
 test('state sync: a reset after response headers does not confirm the event or stop push', async t => {
-	const { owner, streams } = freshPush(t, { synchronizeState: 'on' });
+	const { owner, streams } = freshPush(t);
 	const logs = stateLogs(owner);
 	await owner.initAlexa(undefined, true);
 	const [stream] = streams;
@@ -554,7 +659,7 @@ test('state sync: a reset after response headers does not confirm the event or s
 
 test('state sync: one multipart idle snapshot shares a local HTTP/2 session with working push', { timeout: 5000 }, async t => {
 	const connect = http2.connect;
-	const { owner } = freshPush(t, { synchronizeState: 'on' });
+	const { owner } = freshPush(t);
 	const server = http2.createServer();
 	const calls = [], completed = Promise.withResolvers();
 	let down, body = '';
@@ -580,6 +685,7 @@ test('state sync: one multipart idle snapshot shares a local HTTP/2 session with
 	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
 	await owner.initAlexa(undefined, true);
 	await completed.promise;
+	assert.equal(owner.alexa.isPushConnected(), true);
 	assert.equal(http2.connect.mock.callCount(), 1);
 	assert.deepEqual(calls.map(h => `${h[':method']} ${h[':path']}`), ['GET /v20160207/directives', 'POST /v20160207/events']);
 	const [get, post] = calls;
@@ -614,6 +720,7 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	const { owner, streams, replies } = freshPush(t);
 	const read = await measure(t, owner);
 	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+	const connects = mount(t, 'event', owner, { event: 'ws-connect' });
 	const ready = Promise.withResolvers();
 	Remote.prototype.updateExt.mock.mockImplementation(() => ready.promise);
 	const put = Promise.withResolvers();
@@ -654,18 +761,19 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	assert.equal(idle.initialPing, 'ack');
 	assert.equal(idle.parserCalls, 0);
 	assert.equal(idle.registrationFinalStatus, 204);
-	assert.equal(stream.posts.length, 0, 'old accounts must not opt in');
+	assert.equal(stream.posts.length, 1, 'Events alone includes the initial state');
+	stream.posts[0].emit('response', { ':status': 200 });
+	stream.posts[0].emit('end');
+	assert.equal(owner.alexa.isPushConnected(), true);
+	assert.notEqual(owner.state.code, 'READY');
+	assert.deepEqual(connects.sent, []);
 	ready.resolve();
 	const device = await signIn;
 	assert.equal(owner.state.code, 'READY');
+	assert.deepEqual(connects.sent, [{ payload: undefined }]);
 
 	const expected = [40, 41, 40, 41];
-	for (const volumeSetting of expected) {
-		const payload = JSON.stringify({ dopplerId: { deviceSerialNumber: 'test-device' }, volumeSetting });
-		const resourceMetadata = JSON.stringify({ command: 'PUSH_VOLUME_CHANGE', payload });
-		const frame = { directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } };
-		stream.emit('data', Buffer.from(JSON.stringify(frame)));
-	}
+	for (const volumeSetting of expected) stream.emit('data', volumeFrame(volumeSetting));
 	clearTimeout(owner.alexa.activityUpdateTimeout);
 	const end = await read('stop');
 	assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), expected);
@@ -1215,14 +1323,45 @@ test('each fresh registration gets its own device pair with or without Events an
 	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), second);
 });
 
-test('a failed account setup cannot register on a late push response', async t => {
+test('a failed account setup cannot register or become ready on a late push response and ping', async t => {
 	const flow = fixture(t);
 	const streams = pushTransport(t);
 	flow.owner.usePushConnection = true;
 	t.mock.method(Remote.prototype, 'checkAuthenticationExt', async () => false);
 	await assert.rejects(flow.owner.initAlexa(), { message: 'Account initialisation failed.' });
+	const client = flow.owner.alexa;
+	const connected = t.mock.fn();
+	client.on('ws-connect', connected);
 	streams[0].emit('response', { ':status': 200 });
+	streams[0].emit('data', Buffer.from('------boundary01\r\n'));
 	assert.ok(!flow.requests.some(r => r.path === capabilities));
+	assert.equal(streams[0].posts.length, 0);
+	assert.equal(connected.mock.callCount(), 0);
+	assert.equal(client.isPushConnected(), false);
+	assert.equal(client.alexahttp2Push.pingPongInterval, null);
+});
+
+test('a failed account check retires even an already synchronized push connection', async t => {
+	const { owner, streams } = freshPush(t);
+	const check = Promise.withResolvers();
+	t.mock.method(Remote.prototype, 'checkAuthenticationExt', () => check.promise);
+	const login = owner.initAlexa(undefined, true);
+	await new Promise(setImmediate);
+	const client = owner.alexa;
+	const connects = mount(t, 'event', owner, { event: 'ws-connect' });
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = stream.posts;
+	post.emit('response', { ':status': 204 });
+	post.emit('end');
+	assert.equal(client.isPushConnected(), true);
+	check.resolve(false);
+	await assert.rejects(login, /initialisation failed/);
+	assert.deepEqual(connects.sent, []);
+	assert.equal(client.isPushConnected(), false);
+	stream.emit('close');
+	assert.equal(client.alexahttp2Push.reconnectTimeout, null);
 });
 
 test('a changed device registration cannot release the old PUT', async t => {
@@ -1653,8 +1792,13 @@ for (const stage of ['registration', 'marketplace', 'endpoint']) {
 		assert.equal(flow.requests.filter(r => r.path === '/api/users/me').length, stage === 'registration' ? 1 : 2);
 		assert.equal(client.getEndpoints.mock.callCount(), stage === 'endpoint' ? 2 : 1);
 		assert.equal(streams.length, 1);
+		const connected = t.mock.fn();
+		client.on('ws-connect', connected);
 		streams[0].emit('response', { ':status': 200 });
+		streams[0].emit('data', Buffer.from('------boundary01\r\n'));
 		assert.equal(puts().length, 0);
+		assert.equal(connected.mock.callCount(), 0);
+		assert.equal(client.isPushConnected(), false);
 
 		held.resolve();
 		await new Promise(setImmediate);
@@ -2040,7 +2184,7 @@ test('a synchronous transport failure does not escape the stream handler or trig
 	assert.equal(https.request.mock.callCount(), 1);
 });
 
-test('a rejected push registration is visible even when the stream connects', async t => {
+test('a rejected registration keeps push unready even after the initial ping', async t => {
 	const flow = fixture(t, capabilities, 403);
 	const read = await measure(t, flow.owner);
 	const streams = pushTransport(t);
@@ -2048,7 +2192,9 @@ test('a rejected push registration is visible even when the stream connects', as
 	streams[0].emit('response', { ':status': 200 });
 	streams[0].emit('data', Buffer.from('------boundary\r\n'));
 	const result = await read('stop');
-	assert.equal(result.connected, true);
+	assert.equal(result.connected, false);
+	assert.equal(result.initialPing, 'ack');
+	assert.equal(result.stateSync, 'unseen');
 	assert.equal(result.httpStatus, 200);
 	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
 	assert.equal(result.registrationAttempts, 1);

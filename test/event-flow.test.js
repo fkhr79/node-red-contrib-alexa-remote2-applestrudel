@@ -91,6 +91,67 @@ test('missing accounts and accounts without push do not subscribe', t => {
 	assert.deepEqual(disabled.sent, []);
 });
 
+test('setup events survive the browser prompt but never a close, error or a second READY', t => {
+	mockTimers(t);
+	const owner = account();
+	owner.setState('INIT_PROXY');
+	const node = listen(t, owner);
+	const closed = listen(t, owner);
+	owner.alexa.emit('ws-volume-change', { volume: 1 });
+	owner.setState('WAIT_PROXY');
+	owner.alexa.emit('ws-volume-change', { volume: 2 });
+	closed.close();
+	assert.deepEqual(node.sent, []);
+	owner.setState('READY');
+	owner.setState('READY');
+	assert.deepEqual(node.sent.map(msg => msg.payload.volume), [1, 2]);
+	assert.deepEqual(closed.sent, []);
+	resetAccount(owner);
+	owner.setState('INIT_COOKIE');
+	owner.alexa.emit('ws-volume-change', { volume: 3 });
+	owner.setState('ERROR');
+	owner.setState('READY');
+	owner.alexa.emit('ws-volume-change', { volume: 4 });
+	assert.deepEqual(node.sent.map(msg => msg.payload.volume), [1, 2, 4]);
+});
+
+test('internal sign-in notifications are never buffered as push events', t => {
+	mockTimers(t);
+	const owner = account();
+	owner.setState('INIT_PROXY');
+	const node = listen(t, owner, 'cookie');
+	owner.alexa.emit('cookie', 'not-a-push-event');
+	owner.setState('READY');
+	assert.deepEqual(node.sent, []);
+});
+
+test('setup traffic is bounded and overflow is reported once without message contents', t => {
+	mockTimers(t);
+	const owner = account();
+	owner.setState('INIT_PASSWORD');
+	const node = listen(t, owner, 'command');
+	for (let i = 0; i < 66; i++) owner.alexa.emit('command', { i, data: 'private-test-data' });
+	assert.equal(node.sent.length, 0);
+	assert.equal(node.errors.length, 1);
+	assert.doesNotMatch(JSON.stringify(node.errors), /private-test-data/);
+	owner.setState('READY');
+	assert.deepEqual(node.sent.map(msg => msg.payload.i), Array.from({ length: 64 }, (_, i) => i + 2));
+});
+
+test('an early Connect belongs to its stream, not to the next connection', t => {
+	mockTimers(t);
+	const owner = account();
+	owner.setState('INIT_PROXY');
+	const node = listen(t, owner, 'ws-connect');
+	owner.alexa.alexahttp2Push = { stream: {} };
+	owner.alexa.emit('ws-connect');
+	owner.alexa.alexahttp2Push.stream = {};
+	owner.setState('READY');
+	assert.deepEqual(node.sent, []);
+	owner.alexa.emit('ws-connect');
+	assert.deepEqual(node.sent, [{ payload: undefined }]);
+});
+
 test('volume changes start at READY and continue exactly once through UPDATE', t => {
 	mockTimers(t);
 	const owner = account();

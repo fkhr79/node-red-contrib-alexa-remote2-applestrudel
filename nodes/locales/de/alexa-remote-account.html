@@ -15,8 +15,7 @@ Stellt Anmeldung, Gerätedaten und Ereignisempfang für mehrere Alexa-Nodes bere
 ### Einstellungen
 
 - **Refresh** plant nach erfolgreicher Verbindung einen neuen Verbindungsversuch. Angabe in Tagen (Standard `3`), `0` schaltet den Timer aus. Eine gültige Sitzung ist dadurch nicht garantiert. Nach einem Fehler Alexa Init → **Initialise** verwenden. **Reset** stoppt den Timer, behält aber die Datei.
-- **Events** schaltet den Empfang für Alexa Event ein. Nur **Device Activity** benötigt zusätzlich **Auto Query Activities** und damit Abfragen des Sprachverlaufs. **Push Dispatch Host** leer lassen, damit der Server anhand von **Page** gewählt wird.
-- **Sync State** (experimentell, Standard **Off**) setzt **Events** voraus. Nach einer neuen Browser-Anmeldung und erfolgreicher Fähigkeitenmeldung wird Amazon einmal der Ruhezustand eines virtuellen Smartphones gemeldet. Das ändert keine Echo-Lautstärke und bestätigt keinen Ereignisempfang.
+- **Events** schaltet den Empfang für Alexa Event ein. Bei jeder neuen Browser-Anmeldung wird nach der Fähigkeitenmeldung einmal der Ruhezustand des virtuellen Smartphones an Amazon gesendet (`System.SynchronizeState`). Die Lautstärke der Echos bleibt unverändert. Nur **Device Activity** benötigt zusätzlich **Auto Query Activities** und damit Abfragen des Sprachverlaufs. **Push Dispatch Host** leer lassen, damit der Server anhand von **Page** gewählt wird.
 - **Language** gilt für Alexa-Anfragen, nicht für den Editor. **"On" Keyword** verbindet bei Musik den Suchtext mit dem Namen einer Multiroom-Gruppe, etwa `auf` oder `on`. **User Agent** nur bei Bedarf für eine abweichende Browserkennung setzen.
 - **Cookie** erwartet ein aktuelles Alexa-Cookie, keine Proxy-Datei. Vertraulich behandeln, siehe [Anleitung](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md). **Email & Password** ist veraltet. Bei wiederholten Anmeldefehlern **Proxy** mit neuem **File Path** verwenden.
 
