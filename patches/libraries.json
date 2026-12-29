@@ -25,7 +25,7 @@
 			},
 			"build/cjs/alexa-http2push.js": {
 				"original": "8670a3e3f2f31528a14cd8da5e7d3efa5d117b18c3219481a234a019460a25c8",
-				"patched": "8a4bc6ceaeb17655246635924dbfe6a14f7dcb897638c6041055cf5f218eca2d"
+				"patched": "ae11890214d65b9e7f3774a24c32f73687668654d3960e4835310a0cda4ea9c7"
 			}
 		}
 	}

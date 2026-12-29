@@ -45,7 +45,7 @@ for (const file of bundle) {
     const bytes = fs.readFileSync(path.join(__dirname, '..', file));
     digest.update(file + '\0').update(createHash('sha256').update(bytes).digest());
 }
-assert.equal(digest.digest('hex'), '9379fa452e380f603151b273379c21c9e551e281d475652d24d7ef4156fb39fe',
+assert.equal(digest.digest('hex'), '1082233a693940d77b5d139cd149b1386f7bcee03de8981cadcc08d818e0d1ba',
     'Review bundled file names and contents after dependency or patch changes');
 
 // The install phase must see just the archive that npm inspected.

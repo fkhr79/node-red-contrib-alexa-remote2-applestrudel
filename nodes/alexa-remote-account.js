@@ -7,6 +7,7 @@ const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
 const { createAttemptLog, recordRegistration, traceWindow } = require('../lib/push-diagnostics');
 const { watchPush } = require('../lib/regional-diagnostics');
+const { startHttpPing } = require('../lib/push-http-ping');
 const { cancel: cancelPushRegistration } = require('../lib/push-registration');
 const pjson = require('../package.json')
 
@@ -479,6 +480,8 @@ module.exports = function (RED) {
 			config.pushTraceWindow = push => traceWindow(alexa, push);
 			if (this.usePushConnection) {
 				config.onStateSync = result => this.logCb(`SynchronizeState POST: ${result}`);
+				config.startHttpPing = (push, live) => startHttpPing(push, () =>
+					this.alexa === alexa && alexa.alexahttp2Push === push && live());
 			}
 			// One safe info line per capability response, even outside a diagnostic window.
 			config.onCapabilityResponse = (method, status) => {

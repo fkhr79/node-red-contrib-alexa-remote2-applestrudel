@@ -328,11 +328,19 @@ function pushTransport(t, expectedBearer) {
 	t.mock.method(http2, 'connect', (url, connected) => {
 		const stream = Object.assign(new EventEmitter(), { destroy() { this.destroyed = true; } });
 		stream.posts = [];
+		stream.httpPings = [];
 		stream.httpsCallsAtConnect = https.request.mock.callCount();
 		streams.push(stream);
 		queueMicrotask(connected);
 		return Object.assign(new EventEmitter(), {
-			request(headers) {
+			request(headers, options) {
+				if (headers[':path'] === '/ping') {
+					const ping = Object.assign(new EventEmitter(), {
+						headers, options, resume() {}, close() { this.closed = true; },
+					});
+					stream.httpPings.push(ping);
+					return ping;
+				}
 				if (headers[':method'] === 'POST') {
 					const post = Object.assign(new EventEmitter(), {
 						headers, end(data) { this.body = data; }, resume() {}, close() { this.closed = true; },
@@ -657,7 +665,175 @@ test('state sync: a reset after response headers does not confirm the event or s
 	assert.equal(stream.posts.length, 1);
 });
 
-test('state sync: one multipart idle snapshot shares a local HTTP/2 session with working push', { timeout: 5000 }, async t => {
+test('HTTP ping: start before headers, wait five minutes from completion, leave readiness to state and transport', async t => {
+	const { owner, streams, requests } = freshPush(t);
+	const read = await measure(t, owner);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	await owner.initAlexa(undefined, true);
+	const [stream] = streams;
+	const connected = t.mock.fn();
+	owner.alexa.on('ws-connect', connected);
+	t.mock.timers.tick(9999);
+	assert.equal(stream.httpPings.length, 0);
+	t.mock.timers.tick(1);
+	assert.equal(stream.httpPings.length, 1);
+	const [ping] = stream.httpPings;
+	assert.equal(ping.headers[':method'], 'GET');
+	assert.equal(ping.options.endStream, true);
+	for (const key of [':authority', ':scheme', 'authorization', 'user-agent']) {
+		assert.ok(ping.headers[key] && ping.headers[key] === stream.sentHeaders[key], key);
+	}
+	assert.ok(!ping.headers.cookie);
+	ping.emit('response', { ':status': 200, 'set-cookie': 'private-cookie' });
+	ping.emit('data', Buffer.from('private-body'));
+	t.mock.timers.tick(3200);
+	const pending = await read('report');
+	assert.deepEqual(pending.httpPing, { attempts: 1, successes: 0, result: 'pending' });
+	ping.emit('end');
+	ping.emit('close');
+	assert.equal(pending.httpPing.result, 'pending');
+	const first = await read('report');
+	assert.deepEqual(first.httpPing, { attempts: 1, successes: 1, result: 'HTTP 200' });
+	assert.equal(first.connected, false);
+	assert.equal(first.pingCalls, 0);
+	assert.equal(first.dataChunks, 0);
+	assert.equal(connected.mock.callCount(), 0);
+	assert.equal(owner.alexa.isPushConnected(), false);
+	stream.emit('response', { ':status': 200 });
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	await new Promise(setImmediate);
+	assert.equal(owner.alexa.isPushConnected(), false);
+	stream.posts[0].emit('response', { ':status': 204 });
+	stream.posts[0].emit('end');
+	t.mock.timers.tick(180000);
+	assert.equal((await read('report')).pingAcks, 2);
+	t.mock.timers.tick(119999);
+	assert.equal(stream.httpPings.length, 1);
+	t.mock.timers.tick(1);
+	assert.equal(stream.httpPings.length, 2);
+	const before = requests.length;
+	stream.httpPings[1].emit('response', { ':status': 403 });
+	stream.httpPings[1].emit('end');
+	const next = await read('stop');
+	assert.deepEqual(next.httpPing, { attempts: 2, successes: 1, result: 'HTTP 403' });
+	assert.equal(next.connected, true);
+	assert.equal(next.commands, 0);
+	assert.equal(next.pingErrors, 0);
+	assert.equal(connected.mock.callCount(), 1);
+	assert.equal(requests.length, before);
+	assert.equal(streams.length, 1);
+	assert.equal(stream.posts.length, 1);
+	assert.doesNotMatch(JSON.stringify(next), /private-|Bearer|test-refresh/);
+});
+
+test('HTTP ping: timeout closes only the GET, a late end cannot confirm it or move the next attempt', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	await owner.initAlexa(undefined, true);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200 });
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	await new Promise(setImmediate);
+	stream.posts[0].emit('response', { ':status': 204 });
+	stream.posts[0].emit('end');
+	t.mock.timers.tick(10000);
+	const [ping] = stream.httpPings;
+	assert.ok(ping, 'runs without diagnostics');
+	ping.emit('response', { ':status': 204 });
+	t.mock.timers.tick(14999);
+	assert.ok(!ping.closed);
+	t.mock.timers.tick(1);
+	assert.equal(ping.closed, true);
+	t.mock.timers.tick(1000);
+	ping.emit('end');
+	ping.emit('error', new Error('private-error'));
+	const diag = mount(t, 'init', owner, { option: 'pushDiagnostics' });
+	await diag.input({ payload: 'start' });
+	assert.deepEqual(diag.sent.at(-1).payload.httpPing, { attempts: 1, successes: 0, result: 'timeout' });
+	t.mock.timers.tick(298999);
+	assert.equal(stream.httpPings.length, 1);
+	t.mock.timers.tick(1);
+	assert.equal(stream.httpPings.length, 2);
+	stream.httpPings[1].emit('error', new Error('private-error'));
+	await diag.input({ payload: 'stop' });
+	assert.deepEqual(diag.sent.at(-1).payload.httpPing, { attempts: 2, successes: 0, result: 'error' });
+	assert.equal(owner.alexa.isPushConnected(), true);
+	assert.equal(streams.length, 1);
+});
+
+test('HTTP ping: retry owns its timer, and reset cancels the active GET even without a close event', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	await owner.initAlexa(undefined, true);
+	const [first] = streams;
+	first.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	t.mock.timers.tick(10000);
+	const [old] = first.httpPings;
+	assert.ok(old);
+	first.emit('close');
+	assert.equal(old.closed, true);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	const retry = streams[1];
+	retry.emit('response', { ':status': 200 });
+	old.emit('response', { ':status': 204 });
+	old.emit('end');
+	t.mock.timers.tick(9999);
+	assert.equal(retry.httpPings.length, 0);
+	t.mock.timers.tick(1);
+	assert.equal(retry.httpPings.length, 1);
+	const [current] = retry.httpPings;
+	current.emit('response', { ':status': 204 });
+	current.emit('end');
+	assert.equal(owner.alexa.isPushConnected(), false);
+	retry.emit('data', Buffer.from('------boundary01\r\n'));
+	assert.equal(owner.alexa.isPushConnected(), true);
+	t.mock.timers.tick(300000);
+	assert.equal(retry.httpPings.length, 2);
+	owner.resetAlexa();
+	assert.equal(retry.httpPings[1].closed, true);
+	retry.httpPings[1].emit('error', new Error('private-error'));
+	t.mock.timers.tick(305000);
+	assert.deepEqual(streams.map(s => s.httpPings.length), [1, 2]);
+});
+
+test('HTTP ping: rejected downchannel cancels the GET before the 403 refresh completes', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const hold = Promise.withResolvers();
+	replies['/auth/token'].hold = hold.promise;
+	t.mock.timers.tick(10000);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 403 });
+	assert.equal(stream.httpPings[0].closed, true);
+	assert.ok(!stream.destroyed);
+	await release(hold);
+	assert.ok(stream.destroyed);
+});
+
+test('HTTP ping: saved sign-in replaces the first timer and GOAWAY cancels the next request', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	await owner.initAlexa(undefined, true);
+	t.mock.timers.tick(6000);
+	await owner.initAlexa();
+	const saved = streams[1];
+	saved.emit('response', { ':status': 200 });
+	saved.emit('data', Buffer.from('------boundary01\r\n'));
+	t.mock.timers.tick(9999);
+	assert.deepEqual(streams.map(s => s.httpPings.length), [0, 0]);
+	t.mock.timers.tick(1);
+	assert.equal(saved.httpPings.length, 1);
+	assert.equal(saved.posts.length, 0);
+	saved.session.emit('goaway');
+	assert.equal(saved.httpPings[0].closed, true);
+	t.mock.timers.tick(310000);
+	assert.deepEqual(streams.map(s => s.httpPings.length), [0, 1]);
+});
+
+test('state sync and HTTP ping: one multipart idle snapshot shares a local HTTP/2 session with working push', { timeout: 5000 }, async t => {
 	const connect = http2.connect;
 	const { owner } = freshPush(t);
 	const server = http2.createServer();
@@ -665,6 +841,11 @@ test('state sync: one multipart idle snapshot shares a local HTTP/2 session with
 	let down, body = '';
 	server.on('stream', (stream, headers) => {
 		calls.push(headers);
+		if (headers[':path'] === '/ping') {
+			stream.respond({ ':status': 204 });
+			stream.end();
+			return;
+		}
 		if (headers[':method'] === 'GET') {
 			down = stream;
 			stream.respond({ ':status': 200 });
@@ -683,6 +864,7 @@ test('state sync: one multipart idle snapshot shares a local HTTP/2 session with
 	http2.connect.mock.mockImplementation((url, connected) => connect(`http://127.0.0.1:${server.address().port}`, connected));
 	owner.log = line => { if (line === 'SynchronizeState POST: HTTP 204') completed.resolve(); };
 	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await owner.initAlexa(undefined, true);
 	await completed.promise;
 	assert.equal(owner.alexa.isPushConnected(), true);
@@ -707,6 +889,21 @@ test('state sync: one multipart idle snapshot shares a local HTTP/2 session with
 				configuration: { interactionMode: 'mobile_mode', sizeConfigurationId: 'fullscreen' } },
 		] },
 	});
+	const session = owner.alexa.alexahttp2Push.client;
+	const request = t.mock.method(session, 'request');
+	t.mock.timers.tick(10000);
+	assert.equal(request.mock.callCount(), 1);
+	await once(request.mock.calls[0].result, 'end');
+	assert.equal(calls.length, 3);
+	assert.equal(calls[2][':path'], '/ping');
+	assert.equal(calls[2][':method'], 'GET');
+	assert.ok(calls[2].authorization === get.authorization);
+	assert.equal(calls[2][':authority'], get[':authority']);
+	assert.equal(http2.connect.mock.callCount(), 1);
+	const diag = mount(t, 'init', owner, { option: 'pushDiagnostics' });
+	await diag.input({ payload: 'start' });
+	assert.deepEqual(diag.sent.at(-1).payload.httpPing, { attempts: 1, successes: 1, result: 'HTTP 204' });
+	await diag.input({ payload: 'stop' });
 	const received = once(owner.alexa, 'ws-volume-change');
 	const payload = JSON.stringify({ dopplerId: { deviceSerialNumber: 'test-device' }, volumeSetting: 41 });
 	const resourceMetadata = JSON.stringify({ command: 'PUSH_VOLUME_CHANGE', payload });
