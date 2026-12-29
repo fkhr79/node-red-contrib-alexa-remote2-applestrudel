@@ -477,6 +477,7 @@ test('push readiness: an early ping and real events do not complete the pending 
 	const waiting = await read('report');
 	assert.equal(waiting.registrationResult, 'http-ok');
 	assert.equal(waiting.stateSync, 'queued');
+	assert.equal(waiting.stateSyncSetEndpoint, 'pending');
 	assert.equal(waiting.connected, false);
 	assert.equal(connected.mock.callCount(), 0);
 	post.emit('end');
@@ -484,6 +485,7 @@ test('push readiness: an early ping and real events do not complete the pending 
 	const ready = await read('stop');
 	assert.equal(ready.pingAcks, 2);
 	assert.equal(ready.stateSync, 'HTTP 204');
+	assert.equal(ready.stateSyncSetEndpoint, 'absent');
 	assert.equal(ready.connected, true);
 	assert.equal(ready.commands, 1);
 	assert.equal(connected.mock.callCount(), 1);
@@ -493,6 +495,8 @@ test('push readiness: an early ping and real events do not complete the pending 
 
 test('push readiness: a late state response cannot complete a retry on the same client', async t => {
 	const { owner, streams } = freshPush(t);
+	const logs = [];
+	owner.log = line => logs.push(line);
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await owner.initAlexa(undefined, true);
 	const connected = t.mock.fn();
@@ -501,6 +505,7 @@ test('push readiness: a late state response cannot complete a retry on the same 
 	await new Promise(setImmediate);
 	const [post] = streams[0].posts;
 	post.emit('response', { ':status': 200 });
+	post.emit('data', validChange);
 	streams[0].emit('close');
 	t.mock.timers.tick(1000);
 	await new Promise(setImmediate);
@@ -511,6 +516,10 @@ test('push readiness: a late state response cannot complete a retry on the same 
 	streams[1].emit('data', Buffer.from('------boundary01\r\n'));
 	assert.equal(connected.mock.callCount(), 1);
 	assert.deepEqual(streams.map(s => s.posts.length), [1, 0]);
+	const diag = mount(t, 'init', owner, { option: 'pushDiagnostics' });
+	await diag.input({ payload: 'start' });
+	assert.equal(diag.sent.at(-1).payload.stateSyncSetEndpoint, 'unseen');
+	assert.ok(!logs.some(line => line.includes('SetEndpoint: present')));
 });
 
 test('state sync: a legacy off value cannot suppress the initial POST after a successful PUT', async t => {
@@ -581,8 +590,71 @@ function stateLogs(owner) {
 	return logs;
 }
 
+const classicHost = 'avs-alexa-13-na.amazon.com';
+const newHost = 'test-target.amazonalexa.com';
+function setEndpoint(endpoint) {
+	return Buffer.from(JSON.stringify({ directive: { header: { namespace: 'System', name: 'SetEndpoint' }, payload: { endpoint } } }));
+}
+
+const endpointDirective = setEndpoint('https://private-target.invalid/');
+const validChange = setEndpoint(`https://${newHost}`);
+const otherDirective = JSON.stringify({ directive: {
+	header: { namespace: 'Other', name: 'SetEndpoint' }, payload: JSON.parse(endpointDirective),
+} });
+const replyType = 'multipart/related; type="application/json"; boundary="evt=42"';
+function stateReply(json) {
+	return Buffer.from([
+		'--evt=42', 'Content-Type: application/octet-stream', '', endpointDirective,
+		'--evt=42', 'content-type: application/json; charset=UTF-8', '', json, '--evt=42--', '',
+	].join('\r\n'));
+}
+
+for (const [label, status, type, body, expected] of [
+	['JSON', 200, 'application/json', endpointDirective, 'present'],
+	['multipart', 200, replyType, stateReply(endpointDirective), 'present'],
+	['second JSON part', 200, replyType, stateReply(`${otherDirective}\r\n--evt=42\r\nContent-Type: application/json\r\n\r\n${endpointDirective}`), 'present'],
+	['attachment, nested match and wrong namespace', 200, replyType, stateReply(otherDirective), 'absent'],
+	['missing boundary', 200, 'multipart/related', stateReply(endpointDirective), 'unknown'],
+	['missing directive header', 200, 'application/json', Buffer.from('{"directive":{"payload":{}}}'), 'unknown'],
+	['other System directive', 200, 'application/json', Buffer.from('{"directive":{"header":{"namespace":"System","name":"Other"}}}'), 'absent'],
+	['unfinished multipart', 200, replyType, stateReply(endpointDirective).subarray(0, -6), 'unknown'],
+	['broken JSON', 200, 'application/json', endpointDirective.subarray(0, -1), 'unknown'],
+	['unsupported format', 200, 'text/plain', endpointDirective, 'unknown'],
+	['oversize', 200, 'application/json', Buffer.concat([endpointDirective, Buffer.alloc(65536, 32)]), 'unknown'],
+	['HTTP error', 403, 'application/json', validChange, 'unknown'],
+	['partial response', 206, 'application/json', validChange, 'unknown'],
+	['ambiguous destinations', 200, replyType, stateReply(`${validChange}\r\n--evt=42\r\nContent-Type: application/json\r\n\r\n${validChange}`), 'unknown'],
+]) {
+	test(`state sync: SetEndpoint in ${label} without a usable destination does not switch`, async t => {
+		const { owner, streams } = freshPush(t);
+		const read = await measure(t, owner);
+		const logs = [];
+		owner.log = line => logs.push(line);
+		await owner.initAlexa(undefined, true);
+		streams[0].emit('response', { ':status': 200 });
+		await new Promise(setImmediate);
+		const [post] = streams[0].posts;
+		post.emit('response', { ':status': status, 'content-type': type });
+		for (const chunk of [body.subarray(0, 3), body.subarray(3, -9), body.subarray(-9)]) post.emit('data', chunk);
+		assert.equal((await read('report')).stateSyncSetEndpoint, 'pending');
+		post.emit('end');
+		const result = await read('stop');
+		assert.equal(result.stateSyncSetEndpoint, expected);
+		assert.equal(result.stateSync, `HTTP ${status}`);
+		assert.equal(result.connected, status >= 200 && status < 300);
+		assert.equal(owner.alexa.cookieData.avsEndpoint, undefined);
+		assert.ok(!streams[0].destroyed);
+		assert.deepEqual([result.dataChunks, result.parserCalls, result.commands], [0, 0, 0]);
+		assert.equal(http2.connect.mock.callCount(), 1);
+		assert.equal(streams[0].posts.length, 1);
+		assert.ok(logs.includes(`SynchronizeState SetEndpoint: ${expected}`));
+		assert.doesNotMatch(JSON.stringify([logs, result]), /private-target|test-target|evt=42|octet-stream/);
+	});
+}
+
 test('state sync: a timeout cancels only the POST; late responses cannot confirm or retry it', async t => {
 	const { owner, streams } = freshPush(t);
+	const read = await measure(t, owner);
 	const logs = stateLogs(owner);
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await owner.initAlexa(undefined, true);
@@ -591,9 +663,11 @@ test('state sync: a timeout cancels only the POST; late responses cannot confirm
 	await new Promise(setImmediate);
 	const [post] = stream.posts;
 	post.emit('response', { ':status': 200 }); // headers alone do not complete the POST
+	post.emit('data', validChange);
 	t.mock.timers.tick(10000);
 	assert.equal(post.closed, true);
 	post.emit('end');
+	assert.equal((await read('stop')).stateSyncSetEndpoint, 'unknown');
 	post.emit('error', new Error('not-for-log'));
 	stream.emit('data', Buffer.from('------boundary01\r\n'));
 	assert.equal(owner.alexa.isPushConnected(), false);
@@ -648,8 +722,36 @@ test('state sync: renewing the registration during the PUT invalidates the pendi
 	assert.equal(streams[0].posts.length, 0);
 });
 
+for (const completion of ['end', 'timeout']) {
+	test(`state sync: renewal during the POST discards the stale result on ${completion}`, async t => {
+		const { owner, streams } = freshPush(t);
+		const read = await measure(t, owner);
+		const logs = [];
+		owner.log = line => { if (line.startsWith('SynchronizeState ')) logs.push(line); };
+		t.mock.timers.enable({ apis: ['setTimeout'] });
+		await owner.initAlexa(undefined, true);
+		const [stream] = streams;
+		stream.emit('response', { ':status': 200 });
+		await new Promise(setImmediate);
+		const [post] = stream.posts;
+		post.emit('response', { ':status': 200, 'content-type': 'application/json' });
+		post.emit('data', validChange);
+		assert.equal((await read('report')).stateSyncSetEndpoint, 'pending');
+		owner.alexa.cookieData.accessToken = 'renewed-in-place';
+		if (completion === 'timeout') t.mock.timers.tick(10000);
+		else post.emit('end');
+		const result = await read('stop');
+		assert.equal(result.stateSyncSetEndpoint, 'unknown');
+		assert.equal(result.stateSync, 'result unknown');
+		assert.equal(result.connected, false);
+		assert.ok(!stream.destroyed);
+		assert.deepEqual(logs, ['SynchronizeState POST: queued']);
+	});
+}
+
 test('state sync: a reset after response headers does not confirm the event or stop push', async t => {
 	const { owner, streams } = freshPush(t);
+	const read = await measure(t, owner);
 	const logs = stateLogs(owner);
 	await owner.initAlexa(undefined, true);
 	const [stream] = streams;
@@ -657,9 +759,11 @@ test('state sync: a reset after response headers does not confirm the event or s
 	await new Promise(setImmediate);
 	const [post] = stream.posts;
 	post.emit('response', { ':status': 200 });
+	post.emit('data', validChange);
 	post.rstCode = http2.constants.NGHTTP2_CANCEL;
 	post.emit('end');
 	post.emit('close');
+	assert.equal((await read('stop')).stateSyncSetEndpoint, 'unknown');
 	assert.deepEqual(logs, ['SynchronizeState POST: queued', 'SynchronizeState POST: result unknown']);
 	assert.ok(!stream.destroyed);
 	assert.equal(stream.posts.length, 1);
@@ -854,15 +958,15 @@ test('state sync and HTTP ping: one multipart idle snapshot shares a local HTTP/
 		stream.setEncoding('utf8');
 		stream.on('data', chunk => { body += chunk; });
 		stream.on('end', () => {
-			stream.respond({ ':status': 204 });
-			stream.end();
+			stream.respond({ ':status': 200, 'content-type': replyType });
+			stream.end(stateReply(endpointDirective));
 		});
 	});
 	server.listen(0, '127.0.0.1');
 	t.after(() => server.close());
 	await once(server, 'listening');
 	http2.connect.mock.mockImplementation((url, connected) => connect(`http://127.0.0.1:${server.address().port}`, connected));
-	owner.log = line => { if (line === 'SynchronizeState POST: HTTP 204') completed.resolve(); };
+	owner.log = line => { if (line === 'SynchronizeState POST: HTTP 200') completed.resolve(); };
 	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
 	t.mock.timers.enable({ apis: ['setTimeout'] });
 	await owner.initAlexa(undefined, true);
@@ -871,6 +975,7 @@ test('state sync and HTTP ping: one multipart idle snapshot shares a local HTTP/
 	assert.equal(http2.connect.mock.callCount(), 1);
 	assert.deepEqual(calls.map(h => `${h[':method']} ${h[':path']}`), ['GET /v20160207/directives', 'POST /v20160207/events']);
 	const [get, post] = calls;
+	assert.equal(get[':authority'], classicHost);
 	assert.ok(get.authorization && post.authorization === get.authorization);
 	assert.equal(post[':authority'], get[':authority']);
 	assert.equal(Number(post['content-length']), Buffer.byteLength(body));
@@ -902,6 +1007,7 @@ test('state sync and HTTP ping: one multipart idle snapshot shares a local HTTP/
 	assert.equal(http2.connect.mock.callCount(), 1);
 	const diag = mount(t, 'init', owner, { option: 'pushDiagnostics' });
 	await diag.input({ payload: 'start' });
+	assert.equal(diag.sent.at(-1).payload.stateSyncSetEndpoint, 'present');
 	assert.deepEqual(diag.sent.at(-1).payload.httpPing, { attempts: 1, successes: 1, result: 'HTTP 204' });
 	await diag.input({ payload: 'stop' });
 	const received = once(owner.alexa, 'ws-volume-change');
@@ -911,6 +1017,220 @@ test('state sync and HTTP ping: one multipart idle snapshot shares a local HTTP/
 	await received;
 	clearTimeout(owner.alexa.activityUpdateTimeout);
 	assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), [41]);
+});
+
+function checkTarget(streams, i, host) {
+	assert.equal(http2.connect.mock.calls[i].arguments[0], `https://${host}`);
+	assert.equal(streams[i].headers[':authority'], host);
+	assert.equal(streams[i].headers[':path'], '/v20160207/directives');
+}
+
+test('classic push: a regional BOB assignment never selects the opening GET or its retry', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	replies['/api/endpoints'].body = { bobDispatchUrl: 'https://bob-dispatch-prod-eu.amazon.com' };
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	checkTarget(streams, 0, classicHost);
+	streams[0].emit('response', { ':status': 503 });
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	checkTarget(streams, 1, classicHost);
+});
+
+test('classic push: complete state reply moves the channel, not the PUT; only the new sync connects', async t => {
+	const { owner, streams, requests, cookieFile } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const ready = t.mock.fn();
+	owner.alexa.on('ws-connect', ready);
+	const [old] = streams;
+	old.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = old.posts;
+	post.emit('response', { ':status': 200, 'content-type': replyType });
+	post.emit('data', stateReply(setEndpoint(`https://${newHost}:443/ignored?omit`)));
+	assert.ok(!old.destroyed);
+	post.emit('end');
+	assert.equal(ready.mock.callCount(), 0);
+	assert.ok(old.destroyed);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	checkTarget(streams, 1, newHost);
+	const next = streams[1];
+	assert.equal(next.posts.length, 0);
+	next.emit('response', { ':status': 200 });
+	next.emit('data', Buffer.from('------boundary01\r\n'));
+	old.emit('data', setEndpoint(`https://${classicHost}`));
+	old.emit('close');
+	assert.equal(ready.mock.callCount(), 0);
+	assert.equal(next.posts.length, 1);
+	assert.equal(next.posts[0].headers[':authority'], newHost);
+	assert.equal(next.posts[0].headers[':path'], '/v20160207/events');
+	assert.equal(requests.filter(r => r.path === capabilities).length, 1);
+	next.posts[0].emit('response', { ':status': 204 });
+	next.posts[0].emit('end');
+	assert.equal(ready.mock.callCount(), 1);
+	t.mock.timers.tick(10000);
+	assert.equal(next.httpPings[0].headers[':authority'], newHost);
+	assert.doesNotMatch(fs.readFileSync(cookieFile, 'utf8'), /ignored\?omit/);
+	await owner.initAlexa();
+	checkTarget(streams, 2, newHost);
+	await owner.initAlexa(undefined, true);
+	checkTarget(streams, 3, classicHost);
+});
+
+test('classic push: only an accepted, current channel can move; a late POST cannot move it back', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const [old] = streams;
+	const target = setEndpoint(`https://${newHost}:8443`);
+	old.emit('data', target);
+	assert.ok(!old.destroyed);
+	old.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = old.posts;
+	const events = t.mock.fn();
+	owner.alexa.on('command', events);
+	old.emit('data', Buffer.concat([target, volumeFrame(15)]));
+	assert.ok(old.destroyed);
+	assert.equal(events.mock.callCount(), 0);
+	post.emit('response', { ':status': 200 });
+	post.emit('data', setEndpoint(`https://${classicHost}`));
+	post.emit('end');
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	checkTarget(streams, 1, newHost + ':8443');
+	streams[1].emit('response', { ':status': 200 });
+	streams[1].emit('data', validChange); // no port supplied: keep the current one
+	assert.ok(!streams[1].destroyed);
+	assert.equal(owner.alexa.isPushConnected(), false);
+});
+
+test('classic push: same origin, unsafe targets and V3 do not change the channel', async t => {
+	const { owner, streams } = freshPush(t);
+	await owner.initAlexa(undefined, true);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = stream.posts;
+	post.emit('response', { ':status': 200 });
+	post.emit('data', setEndpoint(`https://${classicHost.toUpperCase()}:443/`));
+	post.emit('end');
+	assert.equal(owner.alexa.isPushConnected(), true);
+	for (const value of [`http://${newHost}`, `https://${newHost}.invalid`, `https://user@${newHost}`,
+		'https://eu-bob-dispatch-prod-alexa.amazon.de', 'https://notamazon.com', 'https://amazon.com',
+		`https://${newHost}:65536`, `https://${newHost}:0`, `//${newHost}`, null, [`https://${newHost}`]]) {
+		stream.emit('data', setEndpoint(value));
+	}
+	stream.emit('data', Buffer.from(JSON.stringify({ directive: {
+		header: { namespace: 'Alexa.ApiGateway', name: 'SetGateway' }, payload: { gateway: `https://${newHost}` },
+	} })));
+	assert.ok(!stream.destroyed);
+	assert.equal(owner.alexa.cookieData.avsEndpoint, undefined);
+});
+
+test('classic push: a directive during the capability PUT waits for it, then syncs only the new channel', async t => {
+	const { owner, streams, replies, requests } = freshPush(t);
+	const put = Promise.withResolvers();
+	replies[capabilities].hold = put.promise;
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const [old] = streams;
+	old.emit('response', { ':status': 200 });
+	old.emit('data', setEndpoint(`https://${newHost}`));
+	assert.ok(!old.destroyed);
+	await release(put);
+	assert.ok(old.destroyed);
+	assert.equal(old.posts.length, 0);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	checkTarget(streams, 1, newHost);
+	streams[1].emit('response', { ':status': 200 });
+	assert.equal(streams[1].posts.length, 1);
+	assert.equal(requests.filter(r => r.path === capabilities).length, 1);
+});
+
+test('classic push: only the JSON part of a live multipart stream can change the endpoint', async t => {
+	const { owner, streams } = freshPush(t);
+	await owner.initAlexa(undefined, true);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200, 'content-type': replyType });
+	await new Promise(setImmediate);
+	const [post] = stream.posts;
+	post.emit('response', { ':status': 204 });
+	post.emit('end');
+	const bytes = setEndpoint(`https://${newHost}`);
+	stream.emit('data', Buffer.from('--evt=42\r\nContent-Type: application/octet-stream\r\n\r\n'));
+	stream.emit('data', bytes);
+	assert.ok(!stream.destroyed);
+	stream.emit('data', Buffer.from('\r\n--evt=42\r\nContent-Type: appli'));
+	stream.emit('data', Buffer.from('cation/json; charset=utf-8\r\n\r\n'));
+	stream.emit('data', bytes.subarray(0, -3));
+	assert.ok(!stream.destroyed);
+	stream.emit('data', bytes.subarray(-3));
+	assert.ok(stream.destroyed);
+	assert.equal(owner.alexa.cookieData.avsEndpoint, `https://${newHost}`);
+});
+
+test('classic push: HTTP/2 moves GET and POST together and delivers volume on the new session', { timeout: 5000 }, async t => {
+	const connect = http2.connect;
+	const { owner, requests } = freshPush(t);
+	const server = http2.createServer();
+	const calls = [], peers = new Set();
+	let down;
+	server.on('stream', (stream, headers) => {
+		peers.add(stream.session);
+		calls.push([peers.size, headers[':authority'], headers[':method'], headers[':path']]);
+		if (headers[':method'] === 'GET') {
+			down = stream;
+			stream.respond({ ':status': 200 });
+			return;
+		}
+		stream.on('end', () => {
+			if (peers.size === 1) {
+				stream.respond({ ':status': 200, 'content-type': replyType });
+				stream.end(stateReply(setEndpoint(`https://${newHost}`)));
+			} else {
+				stream.respond({ ':status': 204 });
+				stream.end();
+			}
+		});
+		stream.resume();
+	});
+	server.listen(0, '127.0.0.1');
+	t.after(() => server.close());
+	await once(server, 'listening');
+	http2.connect.mock.mockImplementation((url, connected) => connect(`http://127.0.0.1:${server.address().port}`, connected));
+	const volumes = mount(t, 'event', owner, { event: 'ws-volume-change' });
+	await owner.initAlexa(undefined, true);
+	await once(owner.alexa, 'ws-connect');
+	assert.deepEqual(http2.connect.mock.calls.map(c => c.arguments[0]), [`https://${classicHost}`, `https://${newHost}`]);
+	assert.deepEqual(calls, [
+		[1, classicHost, 'GET', '/v20160207/directives'], [1, classicHost, 'POST', '/v20160207/events'],
+		[2, newHost, 'GET', '/v20160207/directives'], [2, newHost, 'POST', '/v20160207/events'],
+	]);
+	assert.equal(requests.filter(r => r.path === capabilities).length, 1);
+	const received = once(owner.alexa, 'ws-volume-change');
+	down.write(volumeFrame(41));
+	await received;
+	clearTimeout(owner.alexa.activityUpdateTimeout);
+	assert.deepEqual(volumes.sent.map(msg => msg.payload.volume), [41]);
+});
+
+test('classic push: an explicit user host remains pinned', async t => {
+	const { owner, streams } = freshPush(t);
+	owner.pushDispatchHost = 'bob-dispatch-prod-eu.amazon.com';
+	await owner.initAlexa(undefined, true);
+	checkTarget(streams, 0, owner.pushDispatchHost);
+	streams[0].emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = streams[0].posts;
+	post.emit('response', { ':status': 200 });
+	post.emit('data', setEndpoint(`https://${newHost}`));
+	post.emit('end');
+	assert.ok(!streams[0].destroyed);
+	assert.equal(owner.alexa.cookieData.avsEndpoint, undefined);
 });
 
 test('browser push: fresh sign-in binds one device to the stream before READY and delivers volume changes', async t => {
@@ -941,7 +1261,7 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	]);
 	const [stream] = streams;
 	assert.equal(stream.httpsCallsAtConnect, 7, 'open the stream immediately after the bearer exchange');
-	const host = 'bob-dispatch-prod-eu.amazon.com';
+	const host = classicHost;
 	assert.equal(http2.connect.mock.calls[0].arguments[0], `https://${host}`);
 	assert.deepEqual(stream.headers, {
 		':method': 'GET', ':path': '/v20160207/directives', ':authority': host, ':scheme': 'https',
@@ -950,6 +1270,10 @@ test('browser push: fresh sign-in binds one device to the stream before READY an
 	assert.notEqual(owner.state.code, 'READY');
 	stream.emit('response', { ':status': 200 });
 	assert.equal(routes().at(-1), `PUT api.amazonalexa.com${capabilities}`);
+	const regional = mount(t, 'init', owner, { option: 'regionalDiagnostics' });
+	await regional.input({});
+	assert.equal(regional.sent[0].payload.detected.pushHost, host);
+	assert.equal(regional.sent[0].payload.configured.pushHost, null);
 	assert.equal((await read('report')).registrationResult, 'pending');
 	stream.emit('data', Buffer.from('------boundary01\r\n'));
 	put.resolve();
@@ -1380,6 +1704,68 @@ function holdNativeRefresh({ replies }) {
 	return { held, exchange };
 }
 
+test('classic push: renewal cannot roll back a move accepted after it copied the registration', async t => {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const flow = await refreshFixture(t);
+	const { client, requests, streams, cookieFile } = flow;
+	streams[0].emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const { held } = holdNativeRefresh(flow);
+	const renewal = client.refreshAlexaCookies();
+	await new Promise(setImmediate);
+	assert.equal(requests.at(-1).path, '/ap/exchangetoken/cookies');
+	streams[0].emit('data', validChange);
+	assert.equal(client.cookieData.avsEndpoint, `https://${newHost}`);
+	await release(held);
+	await renewal;
+	assert.ok(client.cookieData.accessToken === 'renewed-access');
+	assert.equal(client.cookieData.avsEndpoint, `https://${newHost}`);
+	const saved = JSON.parse(fs.readFileSync(cookieFile, 'utf8'));
+	assert.equal(saved.avsEndpoint, `https://${newHost}`);
+	assert.equal(saved.avsSyncPending, saved.avsEndpoint);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	checkTarget(streams, 1, newHost);
+});
+
+test('classic push: replacement clients must complete the pending sync on the new target exactly once', async t => {
+	const { owner, streams, requests } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const client = owner.alexa;
+	streams[0].emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const [post] = streams[0].posts;
+	post.emit('response', { ':status': 200 });
+	post.emit('data', validChange);
+	post.emit('end');
+	async function replace(i) {
+		client.initPushConnection();
+		await new Promise(setImmediate);
+		checkTarget(streams, i, newHost);
+		streams[i].emit('response', { ':status': 200 });
+		streams[i].emit('data', Buffer.from('------boundary01\r\n'));
+		return streams[i].posts;
+	}
+	const [stale] = await replace(1);
+	assert.equal(client.isPushConnected(), false);
+	assert.equal(stale.headers[':authority'], newHost);
+	const [failed] = await replace(2);
+	stale.emit('response', { ':status': 204 });
+	stale.emit('end');
+	failed.emit('response', { ':status': 503 });
+	failed.emit('end');
+	assert.equal(client.isPushConnected(), false);
+	const [current] = await replace(3);
+	assert.equal(client.isPushConnected(), false);
+	current.emit('response', { ':status': 204 });
+	current.emit('end');
+	assert.equal(client.isPushConnected(), true);
+	assert.equal((await replace(4)).length, 0);
+	assert.equal(client.isPushConnected(), true);
+	assert.equal(requests.filter(r => r.path === capabilities).length, 1);
+});
+
 test('parallel native refreshes share one registration for the same sign-in', async t => {
 	const flow = await refreshFixture(t);
 	const { client, requests, replies, puts } = flow;
@@ -1597,7 +1983,7 @@ for (const status of [403, 503]) {
 		assert.ok(!flow.requests.some(r => r.path === capabilities));
 		streams[1].emit('response', { ':status': 200 });
 		await regional.input({});
-		assert.equal(regional.sent[1].payload.detected.pushHost, 'bob-dispatch-prod-eu.amazon.com');
+		assert.equal(regional.sent[1].payload.detected.pushHost, classicHost);
 		assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
 	});
 }
@@ -2169,7 +2555,7 @@ for (const status of [403, 503]) {
 		assert.deepEqual([
 			client.cookieData.amazonPage, client._options.amazonPage,
 			flow.requests.findLast(r => r.path === '/auth/token').host, http2.connect.mock.calls.at(-1).arguments[0],
-		], ['amazon.co.uk', 'amazon.co.uk', 'api.amazon.co.uk', 'https://bob-dispatch-prod-eu.amazon.com']);
+		], ['amazon.co.uk', 'amazon.co.uk', 'api.amazon.co.uk', `https://${classicHost}`]);
 		streams[2].emit('response', { ':status': 200 });
 		assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
 	});

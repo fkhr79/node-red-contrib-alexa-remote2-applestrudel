@@ -527,7 +527,7 @@ index 6f4cf22..f1bfde3 100644
                  failOnHttpError: true,
                  data: JSON.stringify({
 diff --git a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
-index 0a648f0..8e23056 100644
+index 0a648f0..6679028 100644
 --- a/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
 +++ b/node_modules/alexa-remote2/build/cjs/alexa-http2push.js
 @@ -48,6 +48,41 @@ function findJsonEnd(buffer, start) {
@@ -572,7 +572,15 @@ index 0a648f0..8e23056 100644
  class AlexaHttp2Push extends node_events_1.EventEmitter {
      _options;
      /** True after disconnect() was called: no reconnects anymore */
-@@ -99,6 +134,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -92,13 +127,18 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+         return this.connectionActive;
+     }
+     /**
+-     * Connects to the push endpoint of the region. The connection is kept alive with a ping every 3 minutes.
++     * Connects to the active push endpoint. The connection is kept alive with a ping every 3 minutes.
+      * A lost connection is restored automatically with an increasing delay.
+      *
+      * Emitted events: `connect`, `disconnect` (retry, message), `error`, `command` (command, payload)
       * and `unexpected-response` (message).
       */
      connect() {
@@ -584,7 +592,45 @@ index 0a648f0..8e23056 100644
          this.update_access_token((err, token) => {
              if (this.stop) {
                  // The push was disconnected while the token request was in
-@@ -143,7 +183,19 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -107,35 +147,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                 return;
+             }
+             this.access_token = token ?? null;
+-            let host = 'bob-dispatch-prod-eu.amazon.com';
+-            if (this._options.pushDispatchHost) {
+-                host = this._options.pushDispatchHost;
+-            }
+-            else if (this._options.amazonPage === 'amazon.com') {
+-                host = 'bob-dispatch-prod-na.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.ca') {
+-                host = 'bob-dispatch-prod-na.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.com.mx') {
+-                host = 'bob-dispatch-prod-na.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.com.br') {
+-                host = 'bob-dispatch-prod-na.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.co.jp') {
+-                host = 'bob-dispatch-prod-fe.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.com.au') {
+-                host = 'bob-dispatch-prod-fe.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.com.in') {
+-                host = 'bob-dispatch-prod-fe.amazon.com';
+-            }
+-            else if (this._options.amazonPage === 'amazon.co.nz') {
+-                host = 'bob-dispatch-prod-fe.amazon.com';
+-            }
+-            this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Use host ${host}`);
++            const endpoint = this._options.openPushEndpoint?.(this);
++            const host = endpoint?.host || this._options.pushDispatchHost || 'avs-alexa-13-na.amazon.com';
+             const http2Options = {
+                 ':method': 'GET',
+                 ':path': '/v20160207/directives',
+@@ -143,7 +156,19 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                  ':scheme': 'https',
                  authorization: `Bearer ${this.access_token}`,
                  'accept-encoding': 'gzip',
@@ -605,7 +651,7 @@ index 0a648f0..8e23056 100644
              };
              let closed = false;
              const onHttp2Close = (code, reason, immediateReconnect) => {
-@@ -151,6 +203,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -151,6 +176,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                      return;
                  }
                  closed = true;
@@ -613,7 +659,7 @@ index 0a648f0..8e23056 100644
                  this.closeConnection();
                  this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Close: ${code}: ${reason}`);
                  if (this.stop) {
-@@ -176,23 +229,28 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -176,23 +202,28 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                      this.emit('disconnect', true, `Retry Connection in ${retryDelay}s`);
                  }
              };
@@ -647,7 +693,7 @@ index 0a648f0..8e23056 100644
                  }
              };
              if (err) {
-@@ -201,11 +259,15 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -201,11 +232,15 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              }
              try {
                  this.client = node_http2_1.default.connect(`https://${host}`, () => {
@@ -664,7 +710,7 @@ index 0a648f0..8e23056 100644
                      }
                      catch (error) {
                          this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Request ${error.message}`);
-@@ -214,7 +276,24 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -214,7 +249,43 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          }
                          return;
                      }
@@ -675,8 +721,27 @@ index 0a648f0..8e23056 100644
 +                        registration === this._options.pushRegistration &&
 +                        !observed.closed && !observed.destroyed && !stream.destroyed && !stream.closed &&
 +                        !stream.aborted && !stream.rstCode && !stream.readableEnded;
-+                    const ready = () => {
-+                        if (!live() || this.connectionActive) return;
++                    let accepted = false, moved = false, waitingForPut = needsSync, pendingEndpoint, streamType;
++                    const changeEndpoint = (value, prefix) => {
++                        if (!accepted || !live() || typeof value !== 'string') return false;
++                        if (prefix && !endpoint?.isDirectivePart(streamType, prefix)) return false;
++                        if (waitingForPut) {
++                            pendingEndpoint = value;
++                            return false;
++                        }
++                        // The registration owns the pending sync even if this push client is replaced.
++                        if (!endpoint?.change(value)) return false;
++                        moved = true;
++                        onHttp2Close('SetEndpoint', 'Push endpoint changed', true);
++                        return true;
++                    };
++                    const beforeSync = () => {
++                        waitingForPut = false;
++                        return changeEndpoint(pendingEndpoint);
++                    };
++                    const ready = value => {
++                        if (!live() || this.connectionActive || changeEndpoint(value)) return;
++                        endpoint?.synced();
 +                        this.connectionActive = true;
 +                        this._options.logger?.('Alexa-Remote HTTP2-PUSH: Initialization completed');
 +                        fromPeer(streamPeer, () => this.emit('connect'));
@@ -690,21 +755,26 @@ index 0a648f0..8e23056 100644
                          if (headers[':status'] === 403) {
                              this._options.logger?.('Alexa-Remote HTTP2-PUSH: Error 403 .... refresh token');
                              this.update_access_token(() => {
-@@ -224,13 +303,20 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -224,13 +295,25 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          else if (headers[':status'] !== 200) {
                              onHttp2Close(headers[':status']);
                          }
 +                        else if (live()) {
-+                            // A new sign-in completes on SynchronizeState. Other streams keep their initial ping check.
-+                            if (needsSync) registration.onStreamAccepted(this, ready);
++                            accepted = true;
++                            streamType = headers['content-type'];
++                            if (needsSync) registration.onStreamAccepted(this, ready, beforeSync);
++                            else if (endpoint?.needsSync) {
++                                this.endpointSync = new AbortController();
++                                endpoint.resync(this.endpointSync.signal, ready);
++                            }
 +                            else readyOnPong = ready;
 +                        }
                      });
                      let initialized = false;
                      let buffer = Buffer.alloc(0);
                      this.stream.on('data', (chunk) => {
-+                        trace('data', { block: ++block, bytes: chunk.length });
 -                        if (!initialized && chunk.toString('latin1', 0, 6) === '------') {
++                        trace('data', { block: ++block, bytes: chunk.length });
 +                        if (!initialized && live() && chunk.toString('latin1', 0, 6) === '------') {
                              initialized = true;
 -                            this.client?.ping(err => onPingResponse(err, false));
@@ -713,7 +783,7 @@ index 0a648f0..8e23056 100644
                              this.pingPongInterval = setInterval(() => {
                                  if (!this.stream || !this.client) {
                                      return;
-@@ -241,7 +327,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -241,7 +324,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                                      onHttp2Close('Timeout', 'No Pong received after 30s');
                                  }, 30000);
                                  try {
@@ -722,16 +792,31 @@ index 0a648f0..8e23056 100644
                                  }
                                  catch (error) {
                                      this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Error on Ping ${error.message}`);
-@@ -261,7 +347,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -250,7 +333,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                         }
+                         buffer = Buffer.concat([buffer, chunk]);
+                         let start;
+-                        while (!this.stop && (start = buffer.indexOf('{')) !== -1) {
++                        while (!this.stop && !moved && (start = buffer.indexOf('{')) !== -1) {
+                             const end = findJsonEnd(buffer, start);
+                             if (end === -1) {
+                                 if (buffer.length > MAX_MESSAGE_SIZE) {
+@@ -260,10 +343,12 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                                 return;
                              }
                              const message = buffer.toString('utf8', start, end);
++                            const prefix = buffer.subarray(0, start);
                              buffer = buffer.subarray(end);
 -                            this.handleMessage(message);
-+                            fromPeer(streamPeer, () => this.handleMessage(message));
++                            fromPeer(streamPeer, () => this.handleMessage(message, value => changeEndpoint(value, prefix)));
                          }
-                         buffer = Buffer.alloc(0);
+-                        buffer = Buffer.alloc(0);
++                        // A MIME header can arrive separately from its JSON. Retain at most the header window.
++                        buffer = !moved && streamType && start === -1 ? Buffer.from(buffer.subarray(-8192)) : Buffer.alloc(0);
                      });
-@@ -274,6 +360,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+                     this.stream.on('close', () => onHttp2Close());
+                     this.stream.on('error', (error) => {
+@@ -274,6 +359,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
                          onHttp2Close(error.code, error.message);
                      });
                  });
@@ -740,32 +825,39 @@ index 0a648f0..8e23056 100644
                  this.client.on('close', () => onHttp2Close());
                  this.client.on('error', (error) => {
                      this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Client-Error: ${error}`);
-@@ -321,6 +409,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -320,7 +407,8 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+         }
      }
      /** Emits a `command` event for each `directive.payload.renderingUpdates[].resourceMetadata` of a push message. */
-     handleMessage(message) {
+-    handleMessage(message) {
++    handleMessage(message, changeEndpoint) {
 +        const trace = traceByPushClient.get(this);
          let data;
          try {
              data = JSON.parse(message);
-@@ -329,6 +418,16 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -329,6 +417,21 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              this.emitSafely('unexpected-response', `Could not parse json: ${message}: ${err.message}`);
              return;
          }
-+        // Report endpoint hints for diagnostics without changing the configured push destination.
++        // Only a live, accepted channel supplies the endpoint change callback.
++        const directive = data?.directive;
++        if (directive?.header?.namespace === 'System' && directive.header.name === 'SetEndpoint') {
++            try { this._options.observeEndpoint?.event?.('SetEndpoint', directive.payload?.endpoint); }
++            catch { /* diagnostic only */ }
++            changeEndpoint?.(directive.payload?.endpoint);
++            return;
++        }
 +        try {
 +            const { header, payload } = data?.directive || {};
 +            if (header?.namespace === 'Alexa.ApiGateway' && header.name === 'SetGateway')
 +                this._options.observeEndpoint?.event?.('SetGateway', payload?.gateway);
-+            else if (header?.namespace === 'System' && header.name === 'SetEndpoint')
-+                this._options.observeEndpoint?.event?.('SetEndpoint', payload?.endpoint);
 +            else if (!Array.isArray(payload?.renderingUpdates))
 +                this._options.observeEndpoint?.event?.('other-directive', null);
 +        } catch { /* no effect on message processing */ }
          const renderingUpdates = data?.directive?.payload?.renderingUpdates;
          if (!Array.isArray(renderingUpdates)) {
              this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Unexpected Response: Could not find renderingUpdates in json: ${message}`);
-@@ -352,6 +451,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -352,6 +455,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
              }
              this._options.logger?.(`Alexa-Remote HTTP2-PUSH: Command ${command}: ${JSON.stringify(payload, null, 4)}`);
              this.errorRetryCounter = 0;
@@ -773,7 +865,7 @@ index 0a648f0..8e23056 100644
              this.emitSafely('command', command, payload);
          });
      }
-@@ -359,6 +459,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -359,6 +463,7 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
       * Closes the push connection and stops all reconnect attempts.
       */
      disconnect() {
@@ -781,10 +873,12 @@ index 0a648f0..8e23056 100644
          if (this.reconnectTimeout) {
              clearTimeout(this.reconnectTimeout);
              this.reconnectTimeout = null;
-@@ -379,6 +480,9 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
+@@ -379,6 +484,11 @@ class AlexaHttp2Push extends node_events_1.EventEmitter {
          this.pongTimeout = null;
          this.connectionActive = false;
          const { client, stream } = this;
++        this.endpointSync?.abort();
++        this.endpointSync = null;
 +        this.stopHttpPing?.();
 +        this.stopHttpPing = null;
 +        if (client || stream) traceByPushClient.get(this)?.('local.destroy', { hasSession: !!client, hasStream: !!stream });

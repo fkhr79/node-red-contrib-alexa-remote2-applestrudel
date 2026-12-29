@@ -479,7 +479,10 @@ module.exports = function (RED) {
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
 			config.pushTraceWindow = push => traceWindow(alexa, push);
 			if (this.usePushConnection) {
-				config.onStateSync = result => this.logCb(`SynchronizeState POST: ${result}`);
+				config.onStateSync = (result, setEndpoint) => {
+					this.logCb(`SynchronizeState POST: ${result}`);
+					if (setEndpoint !== 'pending') this.logCb(`SynchronizeState SetEndpoint: ${setEndpoint}`);
+				};
 				config.startHttpPing = (push, live) => startHttpPing(push, () =>
 					this.alexa === alexa && alexa.alexahttp2Push === push && live());
 			}

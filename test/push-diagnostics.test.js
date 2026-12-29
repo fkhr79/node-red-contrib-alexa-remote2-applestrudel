@@ -78,6 +78,7 @@ test('push diagnostics separate transport, complete messages, commands, events a
 	assert.ok(result.elapsedMs >= 0);
 	assert.deepEqual(result, {
 		status: 'stopped', connected: true, stateSync: 'unseen', elapsedMs: result.elapsedMs, autoQueryActivities: false,
+		stateSyncSetEndpoint: 'unseen',
 		httpPing: { attempts: 0, successes: 0, result: 'unseen' },
 		fromSetup: false, connectionAttempt: null, streamSeen: true, httpStatus: null, firstDataMs: null,
 		registrationAttempts: 0, registrationRedirects: 0, registrationResult: 'unseen',

@@ -325,7 +325,7 @@ test('regional: only a command parsed on the accepted stream proves delivery, no
 	first.emit('response', { ':status': 200 });
 	first.emit('data', Buffer.from('------boundary\r\n'));
 	const initial = await read();
-	assert.equal(initial.detected.pushHost, 'bob-dispatch-prod-na.amazon.com');
+	assert.equal(initial.detected.pushHost, 'avs-alexa-13-na.amazon.com');
 	assert.equal(initial.verification.pushConnection, 'passed');
 	assert.equal(initial.verification.pushEvents, 'unseen');
 	await diagnostic.input({ payload: 'stop' });
