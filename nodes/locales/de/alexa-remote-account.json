@@ -8,6 +8,7 @@
 		"refreshInterval": "Abstand in Tagen nach erfolgreicher Anmeldung (Standard 3). 0 schaltet den Timer aus. Nach einem Fehler Alexa Init → Initialise verwenden.",
 		"auto_on": "Das Konto verbindet sich beim Start. Dafür ist kein Inject nötig.",
 		"auto_off": "Das Konto bleibt getrennt, bis eine Nachricht Alexa Init → Initialise oder Fresh Authentication auslöst.",
+		"synchronizeState": "Mit Events meldet die nächste neue Browser-Anmeldung einmal den Zustand eines virtuellen Smartphones an Amazon.",
 		"events_off": "Bei Events = Off empfängt Alexa Event keine Push-Ereignisse.",
 		"events_needed": "Device Activity benötigt auch Events. Events einschalten oder Auto Query Activities ausschalten.",
 		"events_on": "Push-Ereignisse wie Volume Change sind aktiv. Auto Query Activities ist nur für Device Activity nötig.",

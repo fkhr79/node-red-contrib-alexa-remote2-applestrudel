@@ -15,6 +15,7 @@ Shares a sign-in, device data and event connection across Alexa nodes.
 
 - **Refresh** schedules a reconnect after a successful connection. The value is in days (default `3`); `0` disables the timer. It does not guarantee a valid session. After failure, use Alexa Init → **Initialise**. **Reset** stops the timer but keeps the file.
 - **Events** enables Alexa Event. Only **Device Activity** also needs **Auto Query Activities**, which requests voice history. Leave **Push Dispatch Host** blank to select the push server from **Page**.
+- **Sync State** (experimental, default **Off**) requires **Events**. After a new browser sign-in and successful capability registration, it reports an idle virtual phone to Amazon once. It does not change Echo volume or confirm event delivery.
 - **Language** applies to Alexa requests, not the editor. **"On" Keyword** connects the music search phrase to a multi-room group name, for example `on` or `auf`. Leave **User Agent** blank unless a specific client identifier is needed.
 - **Cookie** takes a current Alexa cookie, not a Proxy file. Keep it private. See the [cookie guide](https://github.com/fkhr79/node-red-contrib-alexa-remote2-applestrudel/blob/master/get_cookie.md). **Email & Password** is deprecated. For repeated sign-in failures, use **Proxy** with a new **File Path**.
 

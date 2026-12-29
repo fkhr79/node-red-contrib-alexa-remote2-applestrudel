@@ -36,6 +36,13 @@ for (const type of Object.keys(require('../package.json')['node-red'].nodes)) {
 			assert.ok(tips[key].trim() && translated[key].trim(), `empty hint: ${key}`);
 			assert.notEqual(tips[key], translated[key], `untranslated hint: ${key}`);
 		}
+		if (name === 'account') {
+			const select = html.match(/<select id="node-config-input-synchronizeState"[^>]*>([\s\S]*?)<\/select>/);
+			assert.ok(select, 'missing account opt-in');
+			assert.deepEqual([...select[1].matchAll(/option value="([^"]+)"/g)].map(m => m[1]), ['off', 'on']);
+			assert.match(html, /synchronizeState:\s*\{ required: false, value: 'off' \}/);
+			assert.ok(tips.synchronizeState && [english, german].every(text => text.includes('**Sync State**')));
+		}
 		if (name === 'init' || name === 'event') {
 			for (const [, value] of html.matchAll(/<option value="([^"]+)"/g)) {
 				assert.ok(tips[value], `no hint for ${value}`);

@@ -12,7 +12,7 @@
 			},
 			"guarded-refresh.js": {
 				"from": "alexa-cookie.js",
-				"patched": "01f8b857b329b422fa7be81b779d87a8eed013c3293ab2fce8a994e294ea95be"
+				"patched": "75dcd124b85c49003102cfea62a9a931f2137ab2825bdafc5c087590183817ab"
 			}
 		}
 	},

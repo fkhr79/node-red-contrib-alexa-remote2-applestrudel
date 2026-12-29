@@ -315,6 +315,7 @@ module.exports = function (RED) {
 
 		tools.assign(this, ['authMethod', 'proxyOwnIp', 'proxyPort', 'cookieFile', 'refreshInterval', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent'], input);
 		this.usePushConnection = input.usePushConnection === 'on';
+		const syncEnabled = input.synchronizeState === 'on';
 		this.autoQueryActivityOnTrigger = input.autoQueryActivityOnTrigger === "on";
 		this.autoInit  = input.autoInit  === 'on';
 		this.name = input.name;
@@ -475,6 +476,9 @@ module.exports = function (RED) {
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
 			config.pushTraceWindow = push => traceWindow(alexa, push);
+			if (this.usePushConnection && syncEnabled) {
+				config.onStateSync = result => this.logCb(`SynchronizeState POST: ${result}`);
+			}
 			// One safe info line per capability response, even outside a diagnostic window.
 			config.onCapabilityResponse = (method, status) => {
 				if ((method === 'PUT' || method === 'GET') && Number.isInteger(status) && status >= 100 && status <= 599) {

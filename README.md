@@ -252,6 +252,10 @@ With **Events** enabled, Node-RED logs `Push attempt` at info level when a conne
 
 For each device capability response, the account logs the method and HTTP status at info level, even without **Push Diagnostics**. For example, `Capabilities PUT: HTTP 307` followed by `Capabilities PUT: HTTP 204` means the redirected PUT succeeded. A 307 or 308 preserves the current method and body. A 301, 302 or 303 switches to GET without the body.
 
+**Sync State** is an experimental account setting, **Off** by default. With **Events** and **Sync State** on, a new browser sign-in sends one `System.SynchronizeState` event on the open push connection after the final authenticated capability PUT returns HTTP 200 or 204. It describes the virtual phone, not an Echo: volume 50%, unmuted, no audio or speech playing, and a full-screen mobile window. Reusing saved sign-in data, renewing a token or reconnecting the stream does not repeat the event.
+
+`SynchronizeState POST: queued` means the request was submitted locally. A subsequent `HTTP` status describes the response, not whether push events arrive. A timeout after 10 seconds leaves the result unknown; the request is not retried. Turning the setting off prevents future reports but cannot retract a previous one. The account's `ready` status and connection checks do not wait for this request.
+
 Detailed sign-in and HTTP/2 traces appear in the Node-RED console only while **Push Diagnostics** is measuring that account. Stopping the measurement stops these traces, not the connection or the `Push attempt` log.
 
 1. To capture setup, enable **Events**, turn off **Auto Init** and click **Deploy**. Inject the string `start` as `msg.payload` into **Push Diagnostics**. Wait for `armed`, then trigger **Initialise** on a separate **Alexa Init** node for the same account. A saved sign-in may skip registration (`unseen`). `connecting` waits for the stream; `running` means the stream is being observed, not that it has returned data. Starting when `ready` observes the existing stream only.
