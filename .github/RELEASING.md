@@ -15,28 +15,6 @@ manual test run cannot start a publication.
   are in place. No stored npm credential is needed. The publisher uses the npm CLI bundled
   with the pinned Node.js distribution on a GitHub-hosted runner.
 
-## Building and updating the bundled Alexa libraries
-
-Work in a **clean checkout**, never a running Node-RED installation. Use `npm ci --ignore-scripts`,
-then `npm run build` before starting from source or running the tests. `npm pack` runs the same
-build automatically unless scripts are disabled. The release workflow builds explicitly before
-packing. Install the **tarball**, not the checkout: consumers need no build tool or install hook.
-
-The exact versions are pinned in `package.json` and `package-lock.json`. The two patches in
-`patches/` apply to those npm packages. The account node uses `guarded-refresh.js` for browser
-sign-in even with Events off. Native cookie renewal uses it only with Events enabled. The build
-generates this file from the patched cookie library by adding a check before each HTTPS request.
-The check stops follow-up requests after reset or replacement sign-in without changing the
-active request sequence. No code is rewritten at runtime. Both upstream licenses stay in the archive.
-
-For an update, review the upstream changes and remove any hunks that are no longer necessary.
-Update both version pins, the lockfile and the original and expected SHA-256 values in
-`patches/libraries.json`. Check the patch outputs against the reviewed sources. Inspect the
-complete `npm pack --dry-run --json --ignore-scripts` file list, including transitive dependencies,
-before updating the bundle digest in `check-package.cjs`. Never include local proxy state.
-Run the offline suite and the clean-install and upgrade checks, then verify delivery with a
-manual sign-in and a real device event. A successful capabilities response alone is not delivery.
-
 ## Release contract
 
 1. Use a branch named `release/<version>` in this repository. Increase the version in

@@ -34,19 +34,7 @@ for (const [type, entry] of nodes) {
         `nodes/locales/de/${type}.json`, `nodes/locales/en-US/${type}.json`);
 }
 const files = pack.files.map(file => file.path).sort();
-// Permit only the reviewed bundle, including transitive dependencies. A file
-// from a running proxy or an unpatched package must never enter an archive.
-const bundle = files.filter(file => file.startsWith('node_modules/'));
-assert.deepEqual(files.filter(file => !file.startsWith('node_modules/')), expected.sort(), 'Unexpected or missing package files');
-assert.deepEqual(pkg.bundleDependencies, ['alexa-cookie2', 'alexa-remote2']);
-const digest = createHash('sha256');
-for (const file of bundle) {
-    assert.ok(!file.includes('..') && !file.includes('\\'));
-    const bytes = fs.readFileSync(path.join(__dirname, '..', file));
-    digest.update(file + '\0').update(createHash('sha256').update(bytes).digest());
-}
-assert.equal(digest.digest('hex'), '705c640d96430cbc4e1681b00be53973f3f6cc14cb6f557f4b5df0436fc9ab4e',
-    'Review bundled file names and contents after dependency or patch changes');
+assert.deepEqual(files, expected.sort(), 'Unexpected or missing package files');
 
 // The install phase must see just the archive that npm inspected.
 const dir = process.argv[2];
@@ -55,4 +43,4 @@ assert.deepEqual(fs.readdirSync(dir).filter(file => file.endsWith('.tgz')), [pac
 const archive = fs.readFileSync(path.join(dir, pack.filename));
 const integrity = 'sha512-' + createHash('sha512').update(archive).digest('base64');
 assert.equal(integrity, pack.integrity, 'Archive checksum differs from npm pack');
-console.log(`Package test: ${pack.filename} (${files.length} files)\n${integrity}\n${expected.join('\n')}\n${bundle.length} reviewed dependency files`);
+console.log(`Package test: ${pack.filename} (${files.length} files)\n${integrity}\n${files.join('\n')}`);

@@ -167,27 +167,6 @@ Start with the message under your Alexa node or in its edit window. [Check the N
 To run an **Alexa Init** action, select the same **Account** and choose the action under **Option**. Connect an **Inject** node to **Alexa Init**, click **Deploy**, then click the Inject button once. Leave the output unconnected for sign-in actions: it can contain private sign-in data.
 
 <details>
-<summary>Which servers does my Alexa account actually use?</summary>
-
-Select **Regional Diagnostics** on a separate **Alexa Init** node for the same account. Connect only this diagnostic output to **Debug** and inject a timestamp. This reads existing observations without signing in, reconnecting or making extra requests.
-
-| In `msg.payload` | What it tells you |
-|---|---|
-| `configured` | Your Service Host, Page, Language and optional Push Dispatch Host. A blank push setting (`null`) means automatic selection. |
-| `detected.amazonPage` | The marketplace in the sign-in data, which may have been saved earlier. |
-| `detected.websiteApiHost` | The server Amazon assigned for API requests. This alone does not prove that a device query worked. |
-| `detected.serviceHost` | The server that answered the latest device query with a successful HTTP response and a device list. An empty list counts. |
-| `detected.pushHost` | The server that accepted the current push stream with HTTP 200. This alone does not prove that events arrive. |
-
-Check `verification.deviceQuery`, `pushConnection` and `pushEvents` separately. `passed` means the corresponding response or event was observed. `unseen` means there is no evidence yet, not that the region is wrong. `pending` means a response is outstanding, `failed` means the attempt failed and `disconnected` means the stream ended. With **Events** off, both push checks show `disabled`.
-
-To check delivery, read `verification.volumeEvents`, change the volume on an Echo and inject again. An increase shows that the account received a volume event, not which device sent it. The counter starts again on each new stream. A ping does not count.
-
-Missing values are `null`. Unrecognized hosts, marketplaces and languages are shown as `other` instead of echoing arbitrary text. The snapshot contains no input fields, sign-in credentials, event contents or device IDs.
-
-</details>
-
-<details>
 <summary>Why do I have to sign in again after a deploy or restart?</summary>
 
 **Why this happens:** With **Proxy**, Node-RED tries to reuse your saved sign-in. The file may be missing or unreadable, or Amazon may no longer accept the saved sign-in.
@@ -249,10 +228,6 @@ With **Events** enabled, Node-RED logs `Push attempt` at info level when a conne
 
 **Still no events?** Add a separate **Alexa Init** node for the same account, select **Push Diagnostics** and connect only this diagnostic output to **Debug**. Other Init actions can return private sign-in data. The diagnostic option makes no extra requests and returns no message content, input fields or device IDs.
 
-For each device capability response, the account logs the method and HTTP status at info level, even without **Push Diagnostics**. For example, `Capabilities PUT: HTTP 307` followed by `Capabilities PUT: HTTP 204` means the redirected PUT succeeded. A 307 or 308 preserves the current method and body. A 301, 302 or 303 switches to GET without the body.
-
-Detailed sign-in and HTTP/2 traces appear in the Node-RED console only while **Push Diagnostics** is measuring that account. Stopping the measurement stops these traces, not the connection or the `Push attempt` log.
-
 1. To capture setup, enable **Events**, turn off **Auto Init** and click **Deploy**. Inject the string `start` as `msg.payload` into **Push Diagnostics**. Wait for `armed`, then trigger **Initialise** on a separate **Alexa Init** node for the same account. A saved sign-in may skip registration (`unseen`). `connecting` waits for the stream; `running` means the stream is being observed, not that it has returned data. Starting when `ready` observes the existing stream only.
 2. Inject a timestamp to read a baseline. Change the Echo's volume, wait 30 seconds and read again. Repeat with a voice request. Compare the changes, not just totals: the first block may be framing only. To check a later ping, stay in the same window for over three minutes after the first ping.
 3. Inject `stop` to finish. Any other input except `start` reads the current or last result. Another `start` discards the previous window. The ten-minute limit includes waiting for sign-in. A push error before the stream opens ends the window with `setup-error`. A reset during sign-in, even while reading saved sign-in data, ends it with `reset`. Disconnects, account refreshes and account errors also end the window. An `account-error` can leave the connection open.
@@ -262,8 +237,8 @@ For `no-stream` or `not-ready`, wait for the connection and try again. `events-d
 | Compare | What the counts mean |
 | --- | --- |
 | `connectionAttempt` | Match this ID to `Push attempt` in the log. It identifies the start only and is `null` if no start was observed. A retry or replacement ends the previous window. |
-| `registrationAttempts`, `registrationHttpStatus`, `registrationRedirects`, `registrationFinalStatus` | Push registration attempts during setup. With **Events** on, a fresh browser sign-in waits for HTTP 200 on the push stream before sending device capabilities. The account can reach `ready` first. A token refresh can send its own request earlier. For the last attempt, compare the first status, number of 3xx responses and final non-redirect status. Missing codes are `null`. |
-| `registrationResult` | `unseen` (e.g. reused sign-in or late start), `pending`, `error` (no final response), `rejected` or `http-ok` (direct 200 or 204). `redirected` means a follow-up request returned 200 or 204. Check the log for its method: a GET does not confirm the PUT. Neither a successful request nor an open stream proves event delivery. |
+| `registrationAttempts`, `registrationHttpStatus`, `registrationRedirects`, `registrationFinalStatus` | Number of push registration attempts observed during sign-in; for the last attempt, the first status, number of 3xx responses and final non-redirect status. Missing codes are `null`. |
+| `registrationResult` | `unseen` (e.g. reused sign-in or late start), `pending`, `error` (no final response), `rejected` or `http-ok` (direct 200 or 204). `redirected` means a follow-up GET returned 200 or 204, not the original PUT. Neither a successful request nor an open stream proves event delivery. |
 | `fromSetup`, `streamSeen`, `httpStatus`, `firstDataMs` | Was the window armed before sign-in? Was a stream observed? The HTTP response code and time of the first data block (ms from `start`) are `null` if not observed. Starting late cannot recover setup. |
 | `initialPing`, `pingCalls`, `pingsSent`, `pingAcks`, `pingErrors` | The initial ping is `unseen`, `pending`, `ack` or `error`. Totals include it: compare attempts, accepted sends, successful replies and reported failures. Two replies including an initial `ack` confirm a later ping. Pending replies may be lost on disconnect. Neither a reply nor `connected` proves event delivery. |
 | `dataChunks` → `parserCalls` | Stream data can include framing and fragments. HTTP/2 pings do not count. A multipart boundary can send a truncated fragment to the parser. |

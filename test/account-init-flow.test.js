@@ -291,109 +291,10 @@ function mockPushStreams(t, ping = callback => { callback(null); return true; })
 		const stream = Object.assign(new EventEmitter(), { destroy() {} });
 		streams.push(stream);
 		queueMicrotask(connected);
-		return Object.assign(new EventEmitter(), {
-			request(headers) {
-				stream.session = this;
-				stream.sentHeaders = { ':authority': headers[':authority'] };
-				return stream;
-			},
-			destroy() {}, ping,
-		});
+		return Object.assign(new EventEmitter(), { request: () => stream, destroy() {}, ping });
 	});
 	return streams;
 }
-
-test('regional: only a command parsed on the accepted stream proves delivery, not a ping or a late event', async t => {
-	const { owner, init, devices } = fixture(t, { amazonPage: 'amazon.ca' });
-	const regional = init('regionalDiagnostics');
-	const read = async () => {
-		await regional.input({ payload: 'private-input' });
-		assert.doesNotMatch(JSON.stringify(regional.sent), /private-|PUSH_VOLUME_CHANGE/);
-		return regional.sent.at(-1).payload;
-	};
-	const diagnostic = init('pushDiagnostics');
-	await diagnostic.input({ payload: 'start' });
-	await init('initialise').input({});
-	await devices();
-	const streams = mockPushStreams(t);
-	const client = owner.alexa;
-	client.updateApiBearerToken = callback => callback(null);
-	client.initPushConnection();
-	await setImmediate();
-	const first = streams[0];
-	assert.equal((await read()).detected.pushHost, null);
-	first.emit('response', { ':status': 200 });
-	first.emit('data', Buffer.from('------boundary\r\n'));
-	const initial = await read();
-	assert.equal(initial.detected.pushHost, 'bob-dispatch-prod-na.amazon.com');
-	assert.equal(initial.verification.pushConnection, 'passed');
-	assert.equal(initial.verification.pushEvents, 'unseen');
-	await diagnostic.input({ payload: 'stop' });
-	assert.equal(diagnostic.sent.at(-1).payload.initialPing, 'ack');
-	first.emit('close');
-	assert.equal((await read()).detected.pushHost, null);
-	client._options.pushDispatchHost = 'bob-dispatch-prod-fe.amazon.com';
-	t.mock.timers.tick(1000);
-	// An old session can still report an error before the new stream exists.
-	first.session.emit('error', new Error('private-error'));
-	await setImmediate();
-	const second = streams[1];
-	second.emit('response', { ':status': 200 });
-	const resourceMetadata = JSON.stringify({ command: 'PUSH_VOLUME_CHANGE', payload: JSON.stringify({
-		dopplerId: { deviceSerialNumber: 'private-device' }, volumeSetting: 15,
-	}) });
-	const frame = Buffer.from(JSON.stringify({ directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } }));
-	first.emit('data', frame);
-	first.emit('error', new Error('private-error'));
-	client.alexahttp2Push.emit('command', 'PUSH_LIST_ITEM_CHANGE', {});
-	second.emit('data', frame.subarray(0, 20));
-	const partial = await read();
-	assert.equal(partial.detected.pushHost, 'bob-dispatch-prod-fe.amazon.com');
-	assert.equal(partial.verification.pushEvents, 'unseen');
-	assert.equal(partial.verification.volumeEvents, 0);
-	second.emit('data', frame.subarray(20));
-	second.emit('data', frame);
-	const delivered = await read();
-	assert.equal(delivered.verification.pushEvents, 'passed');
-	assert.equal(delivered.verification.volumeEvents, 2);
-	assert.equal(initial.verification.volumeEvents, 0);
-	assert.equal(streams.length, 2);
-	client.initPushConnection();
-	await setImmediate();
-	assert.equal((await read()).verification.pushEvents, 'unseen');
-	assert.equal(second.listenerCount('data'), 1, 'only the library parser remains');
-	streams[2].emit('response', { ':status': 200 });
-	await init('reset').input({});
-	assert.equal(streams[2].listenerCount('data'), 1);
-	assert.equal((await read()).verification.pushConnection, 'unseen');
-});
-
-test('regional: rejected streams and missing or custom authorities never expose a guessed push host', async t => {
-	const { owner, init, devices } = fixture(t, { pushDispatchHost: 'private-host' });
-	const regional = init('regionalDiagnostics');
-	const read = async () => {
-		await regional.input({});
-		return regional.sent.at(-1).payload;
-	};
-	await init('initialise').input({});
-	await devices();
-	const streams = mockPushStreams(t);
-	owner.alexa.updateApiBearerToken = callback => callback(null);
-	for (const status of [403, 503, 200, 200]) {
-		owner.alexa.initPushConnection();
-		await setImmediate();
-		const stream = streams.at(-1);
-		if (streams.length === 4) delete stream.sentHeaders;
-		stream.emit('response', { ':status': status });
-		const result = await read();
-		assert.equal(result.verification.pushConnection, status === 200 ? 'passed' : 'failed');
-		assert.equal(result.detected.pushHost, streams.length === 3 ? 'other' : null);
-		assert.equal(result.verification.pushEvents, 'unseen');
-		assert.doesNotMatch(JSON.stringify(result), /private-/);
-	}
-	streams.at(-1).emit('end');
-	assert.equal((await read()).verification.pushConnection, 'disconnected');
-});
 
 test('push attempts do not credit a retry for a late ping, command or error from the old stream', async t => {
 	const { owner, init, devices } = fixture(t);
@@ -503,7 +404,6 @@ test('push attempts distinguish a pre-ready retry, replacement and reset without
 
 test('push attempts cover failure before a stream exists even with diagnostics off', async t => {
 	const { owner, init, devices } = fixture(t);
-	const regional = init('regionalDiagnostics');
 	const logs = [];
 	owner.log = line => logs.push(line);
 	const failures = [];
@@ -514,9 +414,6 @@ test('push attempts cover failure before a stream exists even with diagnostics o
 		owner.alexa.on('ws-error', error => failures.push(error.message));
 		owner.alexa.updateApiBearerToken = callback => callback(null);
 		owner.alexa.initPushConnection();
-		await regional.input({});
-		assert.equal(regional.sent.at(-1).payload.verification.pushConnection, 'failed');
-		assert.doesNotMatch(JSON.stringify(regional.sent), /private-error/);
 	}
 	assert.deepEqual(failures, ['private-error', 'private-error']);
 	const attempts = logs.filter(line => line.startsWith('Push attempt '));
@@ -524,26 +421,6 @@ test('push attempts cover failure before a stream exists even with diagnostics o
 	const run = attempts[0].split('/')[0];
 	assert.deepEqual(attempts, [`${run}/1: initial`, `${run}/2: replacement`]);
 	assert.doesNotMatch(logs.join('\n'), /private-error|example\.invalid/);
-});
-
-test('regional: a failed token request followed by a synchronous HTTP/2 failure is still a failed connection', async t => {
-	const { owner, init, devices } = fixture(t);
-	const regional = init('regionalDiagnostics');
-	await init('initialise').input({});
-	await devices();
-	const connect = t.mock.method(require('node:http2'), 'connect', () => { throw new Error('private-setup'); });
-	const client = owner.alexa;
-	client.updateApiBearerToken = callback => callback(new Error('private-error'));
-	client.initPushConnection();
-	assert.equal(connect.mock.callCount(), 0);
-	client.updateApiBearerToken = callback => callback(null);
-	t.mock.timers.tick(1000);
-	assert.equal(connect.mock.callCount(), 1);
-	await regional.input({});
-	const result = regional.sent[0].payload;
-	assert.equal(result.verification.pushConnection, 'failed');
-	assert.equal(result.detected.pushHost, null);
-	assert.doesNotMatch(JSON.stringify(result), /private-/);
 });
 
 test('push attempts count each failed start, not a pending retry cancelled by reset', async t => {

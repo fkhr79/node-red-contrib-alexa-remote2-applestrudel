@@ -5,9 +5,7 @@ const EventEmitter = require('events');
 
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
-const { createAttemptLog, recordRegistration, traceWindow } = require('../lib/push-diagnostics');
-const { watchPush } = require('../lib/regional-diagnostics');
-const { cancel: cancelPushRegistration } = require('../lib/push-registration');
+const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
 const pjson = require('../package.json')
 
 // we are building all sorts of json payloads to send to the webpage when
@@ -330,7 +328,6 @@ module.exports = function (RED) {
 		this.debugCb = tools.nodeGetDebugCb(this);
 		this.logCb = tools.nodeGetLogCb(this);
 		const logPushAttempt = createAttemptLog(this);
-		this.emitter.on('push-attempt', () => watchPush(this.alexa));
 		this.warnCb = tools.nodeGetWarnCb(this);
 		this.errorCb = tools.nodeGetErrorCb(this);
 
@@ -460,7 +457,6 @@ module.exports = function (RED) {
 			const alexa = this.alexa;
 			this.initing = true;
 			const initError = message => {
-				cancelPushRegistration(alexa);
 				requireCurrent(alexa);
 				this.initing = false;
 				return accountError(refreshing ? 'Account refresh failed.' : message);
@@ -468,13 +464,6 @@ module.exports = function (RED) {
 
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
-			config.pushTraceWindow = push => traceWindow(alexa, push);
-			// One safe info line per capability response, even outside a diagnostic window.
-			config.onCapabilityResponse = (method, status) => {
-				if ((method === 'PUT' || method === 'GET') && Number.isInteger(status) && status >= 100 && status <= 599) {
-					this.logCb(`Capabilities ${method}: HTTP ${status}`);
-				}
-			};
 			// Both libraries log sign-in data, including unprefixed JSON. Never forward
 			// arbitrary lines to Debug, even when the diagnostic window is closed.
 			config.logger = line => {

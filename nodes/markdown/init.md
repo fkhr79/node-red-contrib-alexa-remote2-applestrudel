@@ -12,7 +12,6 @@ Each message triggers the selected **Option**. A simple Inject is enough for mos
 - **Initialise**, **Fresh Authentication** and **Refresh Cookie** can return private sign-in data in `msg.payload`. Leave the output disconnected unless needed. Never send it to Debug or a log.
 - **Update Cached State** and **Reset** send a message with `msg.payload` set to `undefined`, not the original payload or a list of devices.
 - **Interval Info** returns `msg.payload.message` plus `start` and `end` (Unix time in milliseconds) and `interval` (duration in milliseconds). These are calculated values, not proof of an active timer.
-- **Regional Diagnostics** returns a fresh `msg.payload` with the account settings (`configured`), observed servers (`detected`) and results (`verification`). No input fields are forwarded.
 - **Push Diagnostics** returns a new `msg.payload` with the status and available measurements, without input fields, message content or device IDs. Use a separate Alexa Init node for this option and connect only its output to Debug.
 
 ### Details
@@ -24,14 +23,6 @@ Each message triggers the selected **Option**. A simple Inject is enough for mos
 - **Reset** stops the session, event subscriptions and automatic refresh for all nodes using the account. It does not delete the Proxy file. Use **Initialise** to reconnect.
 - **Interval Info** only reports timing. Use it while a refresh is scheduled, not to check account health.
 
-#### Regional Diagnostics
-
-Connect a separate Alexa Init node to Debug and inject a timestamp. This reads existing observations only. It never signs in, reconnects or sends a request.
-
-- Compare `configured` with `detected.amazonPage` from the sign-in data and `detected.websiteApiHost` from Amazon's server assignment. Only a successful HTTP response with a device list confirms `detected.serviceHost`.
-- With **Events** on, HTTP 200 confirms `detected.pushHost`. A decoded command on that stream confirms event delivery. Compare `verification.volumeEvents` before and after changing an Echo's volume. This account-wide count restarts on each new stream.
-- `verification.deviceQuery`, `pushConnection` and `pushEvents` report separate results. `unseen` is not a failure. `disabled` means **Events** is off. Missing values are `null`; unrecognized settings and hosts appear as `other`.
-
 #### Push Diagnostics
 
 Enable **Events** in Alexa Account. The diagnostic node makes no requests and does not sign in or reconnect.
@@ -42,7 +33,7 @@ Enable **Events** in Alexa Account. The diagnostic node makes no requests and do
 
 With **Events** on, the Node-RED log records each `Push attempt` even outside a measurement: `initial` for the first start, `retry` for the same push client or `replacement` for a new one. `connectionAttempt` matches the logged ID or is `null` if unknown. It identifies a start, not a successful connection. Counts cover the account during the window, not a single attempt or device. Late signals after a retry can affect both the counts and the library's `connected` flag.
 
-- `registrationAttempts` counts observed registrations. With **Events** on, a fresh browser sign-in waits for HTTP 200 on the push stream before sending device capabilities. The account can reach `ready` first. A token refresh can send its own request earlier. For the last one, compare `registrationHttpStatus`, `registrationRedirects` and `registrationFinalStatus`. `registrationResult` distinguishes a direct 200 or 204 (`http-ok`) from 200 or 204 after a redirect (`redirected`). The account logs the method and HTTP status of each capability response even outside diagnostics. A 307 or 308 keeps the method and body; a 301, 302 or 303 switches to GET. A reused sign-in or a late start can leave it `unseen`.
+- `registrationAttempts` counts observed registrations. For the last one, compare `registrationHttpStatus`, `registrationRedirects` and `registrationFinalStatus`. `registrationResult` distinguishes a direct 200 or 204 (`http-ok`) from success only on a follow-up GET (`redirected`). A reused sign-in or a late start can leave it `unseen`.
 - `fromSetup` indicates a start before sign-in. `streamSeen` indicates an observed stream. `httpStatus` and `firstDataMs` (milliseconds from `start` to the first block) are `null` if not observed.
 - `pingCalls`, `pingsSent`, `pingAcks` and `pingErrors` count attempts, accepted sends, replies and errors, including the first ping if observed (`initialPing`). Neither a reply nor an open stream proves event delivery.
 - `dataChunks` includes framing, not pings. Compare `parserCalls`, valid `messages`, `invalidMessages` and decoded `commands`. A valid message may yield no command (`withoutCommand`). `unexpectedResponses` counts only explicit warnings; `pushErrors` counts push errors.
