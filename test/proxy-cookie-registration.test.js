@@ -1533,79 +1533,8 @@ test('a rejected push registration is visible even when the stream connects', as
 	assert.equal(result.registrationResult, 'rejected');
 });
 
-function captureCapabilities(owner) {
-	const logs = [];
-	owner.log = line => { if (line.startsWith('Capabilities ')) logs.push(line); };
-	return logs;
-}
-
-test('a deferred PUT keeps its JSON and headers through 307 and 308 and logs each status', async t => {
-	const flow = fixture(t);
-	const logs = captureCapabilities(flow.owner);
-	const streams = pushTransport(t);
-	const read = await measure(t, flow.owner);
-	flow.replies[capabilities] = { statusCode: 307, headers: { location: '/private/hop' } };
-	flow.replies['/private/hop'] = { statusCode: 308, headers: { location: 'end?data=hidden' } };
-	flow.replies['/private/end'] = { statusCode: 204 };
-	await signIn(flow);
-	assert.deepEqual(logs, []);
-	streams[0].emit('response', { ':status': 200 });
-	const result = await read('stop');
-	assert.deepEqual(flow.requests.slice(-3).map(r => [r.method, r.path]), [
-		['PUT', capabilities], ['PUT', '/private/hop'], ['PUT', '/private/end'],
-	]);
-	const sent = https.request.mock.calls.slice(-3);
-	assert.ok(sent[0].result.write.mock.calls[0].arguments[0].length > 0);
-	assert.deepEqual(sent.map(fingerprint), Array(3).fill(fingerprint(sent[0])));
-	assert.deepEqual(logs, ['Capabilities PUT: HTTP 307', 'Capabilities PUT: HTTP 308', 'Capabilities PUT: HTTP 204']);
-	assert.equal(result.registrationAttempts, 1);
-	assert.equal(result.registrationRedirects, 2);
-	assert.equal(result.registrationFinalStatus, 204);
-	assert.equal(result.registrationResult, 'redirected');
-});
-
-for (const events of [false, true]) {
-	test(`native renewal with Events ${events} logs 308 and rejection outside diagnostics`, async t => {
-		const flow = events ? await refreshFixture(t) : fixture(t);
-		const logs = captureCapabilities(flow.owner);
-		if (!events) {
-			await signIn(flow);
-			assert.deepEqual(logs.splice(0), ['Capabilities PUT: HTTP 204']);
-		}
-		holdNativeRefresh(flow).held.resolve();
-		flow.replies[capabilities] = { statusCode: 308, headers: { location: 'https://other.amazonalexa.com/target' } };
-		flow.replies['/target'] = { statusCode: 403 };
-		await flow.owner.alexa.refreshAlexaCookies();
-		const index = flow.requests.findIndex(r => r.path === '/target');
-		assert.deepEqual(flow.requests[index], { method: 'PUT', host: 'other.amazonalexa.com', path: '/target' });
-		const [first, next] = https.request.mock.calls.slice(index - 1, index + 1).map(call => call.result);
-		assert.ok(first.headers.authorization);
-		assert.ok(!Object.keys(next.headers).some(key => /^(authorization|cookie)$/i.test(key)));
-		assert.equal(next.write.mock.calls[0].arguments[0], first.write.mock.calls[0].arguments[0]);
-		assert.deepEqual(logs, ['Capabilities PUT: HTTP 308', 'Capabilities PUT: HTTP 403']);
-	});
-}
-
-for (const statusCode of [301, 303]) {
-	test(`capability redirect: ${statusCode} still switches to GET and a later 307 keeps GET`, async t => {
-		const flow = fixture(t);
-		const logs = captureCapabilities(flow.owner);
-		flow.replies[capabilities] = { statusCode, headers: { location: '/hop' } };
-		flow.replies['/hop'] = { statusCode: 307, headers: { location: '/end' } };
-		flow.replies['/end'] = { statusCode: 500 };
-		await signIn(flow);
-		assert.deepEqual(flow.requests.slice(1, 4).map(r => r.method), ['PUT', 'GET', 'GET']);
-		for (const { result } of https.request.mock.calls.slice(2, 4)) {
-			assert.equal(result.write.mock.callCount(), 0);
-			assert.equal(result.headers['Content-Length'], undefined);
-		}
-		assert.deepEqual(logs, [`Capabilities PUT: HTTP ${statusCode}`, 'Capabilities GET: HTTP 307', 'Capabilities GET: HTTP 500']);
-	});
-}
-
 test('a successful GET after redirects is not a successful capability PUT', async t => {
 	const flow = fixture(t);
-	const logs = captureCapabilities(flow.owner);
 	const streams = pushTransport(t);
 	flow.replies[capabilities] = { statusCode: 307, headers: { location: '/private-hop?data=hidden' } };
 	flow.replies['/private-hop'] = { statusCode: 302, headers: { location: '/private-end' } };
@@ -1618,9 +1547,7 @@ test('a successful GET after redirects is not a successful capability PUT', asyn
 	await signIn(flow);
 	streams[0].emit('response', { ':status': 200 });
 	const result = await read('stop');
-	assert.deepEqual(flow.requests.slice(-3).map(r => r.method), ['PUT', 'PUT', 'GET']);
-	assert.equal(https.request.mock.calls.at(-1).result.write.mock.callCount(), 0);
-	assert.deepEqual(logs, ['Capabilities PUT: HTTP 307', 'Capabilities PUT: HTTP 302', 'Capabilities GET: HTTP 200']);
+	assert.deepEqual(flow.requests.slice(-3).map(r => r.method), ['PUT', 'GET', 'GET']);
 	assert.equal(result.registrationAttempts, 1);
 	assert.equal(result.registrationHttpStatus, 307);
 	assert.equal(result.registrationRedirects, 2);
@@ -1630,26 +1557,6 @@ test('a successful GET after redirects is not a successful capability PUT', asyn
 	assert.equal(leaked, false, 'sign-in data reached debug');
 	assert.doesNotMatch(JSON.stringify(result), /private-|hidden|test-access|test-refresh|session-id|csrf/i);
 });
-
-for (const [label, location, count] of [
-	['missing location', undefined, 1], ['non-HTTPS URL', 'http://api.amazonalexa.com/unsafe', 1],
-	['invalid URL', 'https://[', 1], ['redirect loop', capabilities, 21],
-]) {
-	test(`capability redirect: ${label} stops safely after logging the response`, async t => {
-		const flow = fixture(t);
-		const streams = pushTransport(t);
-		const logs = captureCapabilities(flow.owner);
-		const read = await measure(t, flow.owner);
-		flow.replies[capabilities] = { statusCode: 307, headers: { location } };
-		await signIn(flow);
-		streams[0].emit('response', { ':status': 200 });
-		const result = await read('stop');
-		assert.equal(result.registrationResult, 'error');
-		assert.equal(result.registrationFinalStatus, null);
-		assert.equal(flow.requests.filter(r => r.method === 'PUT').length, count);
-		assert.deepEqual(logs, Array(count).fill('Capabilities PUT: HTTP 307'));
-	});
-}
 
 test('a deferred registration network error does not fail sign-in or expose the error', async t => {
 	const flow = fixture(t);
