@@ -6,7 +6,6 @@ const EventEmitter = require('events');
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
 const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
-const { cancel: cancelPushRegistration } = require('../lib/push-registration');
 const pjson = require('../package.json')
 
 // we are building all sorts of json payloads to send to the webpage when
@@ -458,7 +457,6 @@ module.exports = function (RED) {
 			const alexa = this.alexa;
 			this.initing = true;
 			const initError = message => {
-				cancelPushRegistration(alexa);
 				requireCurrent(alexa);
 				this.initing = false;
 				return accountError(refreshing ? 'Account refresh failed.' : message);

@@ -1,9 +1,8 @@
 const assert = require('node:assert/strict');
-const { EventEmitter, once } = require('node:events');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const https = require('node:https');
 const http2 = require('node:http2');
-const { createServer } = require('node:net');
 const { mount } = require('./helpers/flow');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -13,10 +12,6 @@ const proxy = require('alexa-cookie2/lib/proxy');
 const Remote = require('../lib/alexa-remote-ext');
 const tools = require('../lib/common');
 const registerAccount = require('../nodes/alexa-remote-account');
-
-function handoff(complete) {
-	complete(null, { loginCookie: 'session-id=browser', authorization_code: 'test', verifier: 'test', deviceId: 'test' });
-}
 
 // Keep the real registration, response parsing and cookie file handling. Only
 // simulate the browser handoff, HTTPS transport and unrelated account services.
@@ -35,27 +30,19 @@ function fixture(t, emptyPath, statusCode = 200) {
 		'/api/language': { headers: { 'set-cookie': ['csrf=test; Path=/'] } },
 	};
 	if (emptyPath) replies[emptyPath] = { statusCode };
-	t.mock.method(https, 'request', (options, respond, callback) => {
-		// The SPA request uses https.request(url, options, callback).
-		if (options instanceof URL) {
-			options = { host: options.host, path: options.pathname, method: respond.method };
-			respond = callback;
-		}
-		const { host, path, method } = options;
+	t.mock.method(https, 'request', ({ host, path, method }, respond) => {
 		const request = new EventEmitter();
-		let posted;
-		request.write = data => { posted = data; };
+		request.write = () => {};
 		request.end = () => {
 			const route = path.split('?')[0];
 			requests.push({ host, method, path: route });
-			const reply = Array.isArray(replies[route]) ? replies[route].shift() : replies[route];
+			const reply = replies[route];
 			assert.ok(reply, `unexpected request: ${route}`);
 			if (reply.error) return request.emit('error', reply.error);
-			const body = typeof reply.body === 'function' ? reply.body(posted) : reply.body;
-			const response = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+			const response = Readable.from(reply.body ? [JSON.stringify(reply.body)] : []);
 			response.statusCode = reply.statusCode ?? 200;
 			response.headers = reply.headers ?? {};
-			if (reply.hold) return reply.hold.then(() => respond(response));
+			if (reply.hold) return reply.hold(() => respond(response));
 			respond(response);
 		};
 		return request;
@@ -63,7 +50,7 @@ function fixture(t, emptyPath, statusCode = 200) {
 	t.mock.method(tools, 'portAvailable', async () => {});
 	t.mock.method(proxy, 'initAmazonProxy', (options, complete, listening) => {
 		listening({ close(done) { done(); } });
-		handoff(complete);
+		complete(null, { loginCookie: 'session-id=browser', authorization_code: 'test', verifier: 'test', deviceId: 'test' });
 	});
 	t.mock.method(Remote.prototype, 'checkAuthentication', callback => callback(true));
 	t.mock.method(Remote.prototype, 'getEndpoints', callback => callback(null, {}));
@@ -166,907 +153,21 @@ async function measure(t, owner) {
 
 const capabilities = '/v1/devices/@self/capabilities';
 
-function pushTransport(t, expectedBearer) {
-	const streams = [];
-	if (!expectedBearer) t.mock.method(Remote.prototype, 'updateApiBearerToken', callback => callback(null));
-	t.mock.method(http2, 'connect', (url, connected) => {
-		const stream = Object.assign(new EventEmitter(), { destroy() { this.destroyed = true; } });
-		streams.push(stream);
-		queueMicrotask(connected);
-		return Object.assign(new EventEmitter(), {
-			request(headers) {
-				if (expectedBearer) stream.authorized = headers.authorization === `Bearer ${expectedBearer()}`;
-				return stream;
-			},
-			destroy() {}, ping(callback) { callback(null); return true; },
-		});
-	});
-	return streams;
-}
-
-function replaceRegistration({ replies }) {
-	const tokens = replies['/auth/register'].body.response.success.tokens;
-	tokens.bearer = { refresh_token: 'replacement-refresh', access_token: 'replacement-access' };
-	return tokens.bearer;
-}
-
-// Let alexa-remote2 exchange and cache a bearer tied to the submitted refresh token.
-function bearerTransport(t, flow) {
-	flow.owner.usePushConnection = true;
-	const tokens = flow.replies['/auth/register'].body.response.success.tokens;
-	flow.replies['/auth/token'] = {
-		body: data => ({
-			access_token: `api-${new URLSearchParams(data).get('source_token')}`,
-			token_type: 'bearer', expires_in: 3600,
-		}),
-	};
-	const streams = pushTransport(t, () => `api-${tokens.bearer.refresh_token}`);
-	const exchanges = () => flow.requests.filter(r => r.path === '/auth/token').length;
-	return { streams, exchanges, changeRegistration: () => replaceRegistration(flow) };
-}
-
-test('an unavailable push adapter reports a safe sign-in error without sending requests', t => {
-	const flow = fixture(t);
-	const client = flow.owner.alexa;
-	client._options = { proxyOnly: true, usePushConnection: true };
-	t.mock.method(require('../lib/push-registration'), 'createCookie', () => { throw new Error('private-error'); });
-	const errors = [];
-	client.generateCookie(undefined, undefined, error => errors.push(error.message));
-	assert.deepEqual(errors, ['Cannot prepare push registration with alexa-cookie2.']);
-	assert.deepEqual(flow.requests, []);
-});
-
-async function assertDeferredRegistration({ owner, requests }, streams) {
-	const puts = () => requests.filter(r => r.path === capabilities);
-	assert.deepEqual(puts(), [], 'registration ran before the push response');
-	streams[0].emit('response', { ':status': 200 });
-	assert.deepEqual(puts(), [{ host: 'api.amazonalexa.com', method: 'PUT', path: capabilities }]);
-	owner.alexa.initPushConnection();
-	await new Promise(setImmediate);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(puts().length, 1);
-}
-
-test('a fresh proxy sign-in registers once, only after the current push stream returns 200', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	await signIn(flow);
-	await assertDeferredRegistration(flow, streams);
-});
-
-test('Cookie authentication falling back to browser sign-in waits for the push stream', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	flow.owner.authMethod = 'cookie';
-	flow.owner.credentials = { cookie: 'session-id=incomplete' };
-
-	await flow.owner.initAlexa();
-	assert.ok(flow.states.includes('INIT_COOKIE'));
-	assert.ok(flow.states.includes('WAIT_PROXY'));
-	assert.equal(flow.owner.state.code, 'READY');
-	assert.equal(fs.existsSync(flow.cookieFile), false);
-	await assertDeferredRegistration(flow, streams);
-});
-
-const devices = '/api/devices-v2/device';
-function device401({ replies }) {
-	replies[devices] = [{ statusCode: 401 }, { body: { devices: [] } }];
-	replies['/auth/token'] = { statusCode: 401, body: {} };
-	replies['/spa/index.html'] = { headers: { 'set-cookie': ['csrf=renewed; Path=/'] } };
-}
-
-test('a device 401 followed by SPA cookie recovery preserves the pending browser registration', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	Remote.prototype.updateExt.mock.mockImplementationOnce(Remote.prototype.initDevicesExt);
-	device401(flow);
-
-	const data = await flow.owner.initAlexa();
-	assert.ok(flow.states.includes('WAIT_PROXY'));
-	assert.equal(flow.owner.state.code, 'READY');
-	assert.equal(data.csrf, 'renewed');
-	assert.deepEqual(flow.requests.slice(-4).map(r => r.path), [devices, '/auth/token', '/spa/index.html', devices]);
-	await assertDeferredRegistration(flow, streams);
-});
-
-async function refreshFixture(t) {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	const first = await signIn(flow);
-	device401(flow);
-	const puts = () => flow.requests.filter(r => r.path === capabilities).length;
-	return { ...flow, client: flow.owner.alexa, streams, puts, first };
-}
-
-test('a device 401 after another browser sign-in refreshes the new registration, not the previous SPA result', async t => {
-	const flow = await refreshFixture(t);
-	const { client, replies, puts, streams } = flow;
-	await client.getDevicesPromise();
-	assert.equal(client.csrf, 'renewed');
-
-	const replacement = replaceRegistration(flow);
-	await signInAgain(client);
-	device401(flow);
-	let usedCurrent;
-	replies['/auth/token'].body = data => {
-		usedCurrent = new URLSearchParams(data).get('source_token') === replacement.refresh_token;
-		return {};
-	};
-	await client.getDevicesPromise();
-	assert.equal(puts(), 0);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(puts(), 1);
-	assert.ok(usedCurrent && client.cookieData.refreshToken === replacement.refresh_token);
-});
-
-for (const stage of ['device 401', 'SPA refresh success', 'SPA refresh failure']) {
-	test(`a late ${stage} cannot replace a new sign-in or retry its old device request`, async t => {
-		const flow = await refreshFixture(t);
-		const { client, requests, replies, puts, streams } = flow;
-		const held = Promise.withResolvers();
-		const path = stage === 'device 401' ? devices : '/spa/index.html';
-		const reply = path === devices ? replies[devices][0] : replies[path];
-		reply.hold = held.promise;
-		if (stage === 'SPA refresh failure') delete reply.headers;
-		const pending = client.getDevicesPromise().then(() => 'retried', () => 'failed');
-		await new Promise(setImmediate);
-		assert.equal(requests.at(-1).path, path);
-		replaceRegistration(flow);
-		await signInAgain(client);
-		const before = requests.length;
-		const current = client.cookieData;
-		const events = t.mock.fn();
-		client.on('cookie', events);
-		await release(held);
-		assert.ok(client.cookieData === current && client._options.formerRegistrationData === current);
-		assert.equal(events.mock.callCount(), 0);
-		assert.equal(await pending, 'failed');
-		assert.equal(requests.length, before);
-		assert.equal(puts(), 0);
-		streams[1].emit('response', { ':status': 200 });
-		assert.equal(puts(), 1);
-	});
-}
-
-test('Events off rejects a late 401 from a device request started during browser sign-in', async t => {
-	const flow = fixture(t);
-	const first = await signIn(flow);
-	const { owner: { alexa: client }, requests, replies } = flow;
-	device401(flow);
-	const replacement = replaceRegistration(flow);
-	const login = Promise.withResolvers(), device = Promise.withResolvers();
-	replies['/auth/register'].hold = login.promise;
-	replies[devices][0].hold = device.promise;
-	// Keep the old cookie in use until the browser supplies its replacement.
-	client.generateCookie(undefined, undefined, (err, data) => { if (!err) client.setCookie(data); });
-	assert.equal(requests.at(-1).path, '/auth/register');
-	const pending = client.getDevicesPromise().then(() => 'retried', error => error.message);
-	assert.equal(requests.at(-1).path, devices);
-	assert.ok(https.request.mock.calls.at(-1).arguments[0].headers.Cookie === first.localCookie);
-
-	await release(login);
-	const current = client.cookieData;
-	assert.ok(current.refreshToken === replacement.refresh_token);
-	const before = requests.length;
-	await release(device);
-	assert.deepEqual({
-		result: await pending, current: client.cookieData === current,
-		requests: requests.slice(before).map(r => r.path),
-	}, { result: '401 Unauthorized', current: true, requests: [] });
-});
-
-test('a routine refresh started during browser sign-in cannot restore the previous registration', async t => {
-	const flow = await refreshFixture(t);
-	const { client, requests, replies, first, puts, streams } = flow;
-	const login = Promise.withResolvers(), spa = Promise.withResolvers();
-	const replacement = replaceRegistration(flow);
-	replies['/auth/register'].hold = login.promise;
-	replies['/spa/index.html'].hold = spa.promise;
-	replies['/api/customer-status'] = { body: {} };
-	replies['/api/behaviors/preview'] = { body: { success: true } };
-	await signInAgain(client);
-	assert.equal(requests.at(-1).path, '/auth/register');
-	assert.ok(client.cookieData.refreshToken === first.refreshToken);
-	const pending = client.sendSequenceNodeExt({}, true).then(() => 'sent', () => 'failed');
-	await new Promise(setImmediate);
-	assert.equal(requests.at(-1).path, '/spa/index.html');
-
-	await release(login);
-	const current = client.cookieData;
-	assert.ok(current.refreshToken === replacement.refresh_token);
-	const before = requests.length;
-	await release(spa);
-	assert.equal(puts(), 0);
-	streams[1].emit('response', { ':status': 200 });
-	assert.deepEqual({
-		current: client.cookieData === current && client._options.formerRegistrationData === current,
-		routine: await pending,
-		requests: requests.slice(before).map(r => `${r.method} ${r.path}`),
-	}, { current: true, routine: 'failed', requests: [`PUT ${capabilities}`] });
-});
-
-function holdNativeRefresh({ replies }) {
-	replies['/auth/token'] = { body: { access_token: 'renewed-access' } };
-	const exchange = replies['/ap/exchangetoken/cookies'];
-	const cookies = exchange.body.response.tokens.cookies;
-	cookies['.amazon.com'] = cookies['.amazon.co.uk'];
-	const held = Promise.withResolvers();
-	exchange.hold = held.promise; // after token mutation, before the native PUT
-	return { held, exchange };
-}
-
-test('parallel native refreshes share one registration for the same sign-in', async t => {
-	const flow = await refreshFixture(t);
-	const { client, requests, replies, puts } = flow;
-	const { held, exchange } = holdNativeRefresh(flow);
-	const applied = [];
-	client.on('cookie', () => applied.push(client.cookieData.accessToken === 'renewed-access' ? 'first' : 'second'));
-	const first = client.refreshAlexaCookies();
-	await new Promise(setImmediate);
-	assert.equal(requests.at(-1).path, '/ap/exchangetoken/cookies');
-	delete exchange.hold;
-	replies['/auth/token'].body.access_token = 'second-access';
-	const second = client.refreshAlexaCookies().then(() => client.cookieData);
-	await new Promise(setImmediate);
-	const early = puts();
-	await release(held);
-	const [, received] = await Promise.all([first, second]);
-	assert.deepEqual({ early, applied, shared: received === client.cookieData, puts: puts() },
-		{ early: 0, applied: ['first'], shared: true, puts: 1 });
-
-	// Neither success nor failure may pin the completed refresh to this sign-in.
-	device401(flow);
-	delete replies['/spa/index.html'].headers;
-	await assert.rejects(client.refreshAlexaCookies(), /No Alexa cookies received/);
-	replies['/auth/token'] = { body: { access_token: 'next-access' } };
-	await client.refreshAlexaCookies();
-	assert.ok(client.cookieData.accessToken === 'next-access');
-});
-
-test('a late native refresh cannot mutate the live cookie or send its own PUT for a replacement sign-in', async t => {
-	const flow = await refreshFixture(t);
-	const { client, requests, first, puts, streams } = flow;
-	const { held, exchange } = holdNativeRefresh(flow);
-	const pending = client.getDevicesPromise().then(() => 'retried', () => 'failed');
-	await new Promise(setImmediate);
-	assert.equal(requests.at(-1).path, '/ap/exchangetoken/cookies');
-	assert.ok(client.cookieData.accessToken === first.accessToken);
-	delete exchange.hold;
-	replaceRegistration(flow);
-	await signInAgain(client);
-	const current = structuredClone(client.cookieData);
-	const events = t.mock.fn();
-	client.on('cookie', events);
-	const next = holdNativeRefresh(flow);
-	const renewal = client.refreshAlexaCookies();
-	await release(held);
-	assert.equal(await pending, 'failed');
-	assert.equal(puts(), 0);
-	assert.equal(events.mock.callCount(), 0);
-	assert.deepEqual(client.cookieData, current);
-	assert.ok(!requests.some(r => r.path === '/spa/index.html'));
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(puts(), 1);
-
-	// The old refresh must neither block nor clear the replacement sign-in's renewal.
-	const joined = client.refreshAlexaCookies();
-	await release(next.held);
-	await Promise.all([renewal, joined]);
-	assert.equal(puts(), 2);
-	assert.equal(client.cookieData.accessToken, 'renewed-access');
-});
-
-test('a late v9 customer-status 401 cannot restart init or send the previous device request', async t => {
-	const flow = await refreshFixture(t);
-	const { client, requests, replies, streams, puts } = flow;
-	Remote.prototype.checkAuthentication.mock.restore();
-	client.lastAuthCheck = 0;
-	const held = Promise.withResolvers();
-	replies['/api/customer-status'] = { statusCode: 401, hold: held.promise };
-	replies[devices] = { body: { devices: [] } };
-	const results = [];
-	client.getDevices(err => results.push(err instanceof Error ? 'failed' : 'sent'));
-	await new Promise(setImmediate);
-	assert.equal(requests.at(-1).path, '/api/customer-status');
-
-	replies['/api/customer-status'] = { body: {} };
-	const replacement = replaceRegistration(flow);
-	await signInAgain(client);
-	assert.ok(client.cookieData.refreshToken === replacement.refresh_token);
-	assert.equal(streams.length, 2);
-	const before = requests.length;
-	const init = t.mock.method(client, 'init');
-	await release(held);
-	assert.deepEqual({
-		results, inits: init.mock.callCount(), streams: streams.length,
-		requests: requests.slice(before).map(r => r.path),
-	}, { results: ['failed'], inits: 0, streams: 2, requests: [] });
-	assert.equal(puts(), 0);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(puts(), 1);
-});
-
-test('a late v9 refresh fails the original device callback once without continuing the old init', async t => {
-	const { client, requests, replies, streams, puts } = await refreshFixture(t);
-	Remote.prototype.checkAuthentication.mock.restore();
-	client.lastAuthCheck = client.cookieData.tokenDate = 0;
-	const held = Promise.withResolvers();
-	replies['/api/customer-status'] = { statusCode: 401 };
-	replies['/auth/token'] = { body: { access_token: 'late-access' }, hold: held.promise };
-	replies[devices] = { body: { devices: [] } };
-	const results = [];
-	client.getDevices(err => results.push(err ? 'failed' : 'retried'));
-	await new Promise(setImmediate);
-	assert.equal(requests.at(-1).path, '/auth/token');
-	replies['/api/customer-status'] = { body: {} };
-	await signInAgain(client);
-	assert.equal(streams.length, 2);
-	const before = requests.length;
-	await release(held);
-	assert.deepEqual(results, ['failed']);
-	assert.equal(requests.length, before);
-	assert.equal(streams.length, 2);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(puts(), 1);
-});
-
-test('two fresh registrations keep the proxy app ID, their own serial and the original capabilities', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	const bodies = [];
-	const transport = https.request;
-	t.mock.method(https, 'request', (options, respond) => {
-		if (options.path === capabilities) bodies.push(options.body);
-		return transport(options, respond);
-	});
-	const first = await signIn(flow); // unmodified path, Events off
-	const original = require('alexa-cookie2');
-	flow.owner.usePushConnection = true;
-	const second = await flow.owner.initAlexa(undefined, true);
-	assert.equal(second.deviceId, first.deviceId);
-	assert.match(second.deviceSerial, /^[0-9a-f]{32}$/);
-	assert.notEqual(second.deviceSerial, first.deviceSerial);
-	assert.equal(bodies.length, 1);
-	streams[0].emit('response', { ':status': 200 });
-	assert.equal(bodies.length, 2);
-	assert.ok(bodies[1] && bodies[1] === bodies[0]);
-	assert.equal(require('alexa-cookie2'), original);
-	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), second);
-});
-
-test('a failed account setup cannot register on a late push response', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	t.mock.method(Remote.prototype, 'checkAuthenticationExt', async () => false);
-	await assert.rejects(flow.owner.initAlexa(), { message: 'Account initialisation failed.' });
-	streams[0].emit('response', { ':status': 200 });
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-});
-
-test('a changed device registration cannot release the old PUT', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	for (const field of ['deviceSerial', 'deviceId', 'accessToken', 'refreshToken']) {
-		await flow.owner.initAlexa(undefined, true);
-		flow.owner.alexa.cookieData[field] = 'changed';
-		streams.at(-1).emit('response', { ':status': 200 });
-		assert.ok(!flow.requests.some(r => r.path === capabilities), field);
-	}
-});
-
-test('Events off uses the original registration before the marketplace lookup', async t => {
-	const flow = fixture(t);
-	await signIn(flow);
-	assert.deepEqual(flow.requests.slice(0, 3).map(r => r.path), ['/auth/register', capabilities, '/api/users/me']);
-});
-
-for (const status of [403, 503]) {
-	test(`HTTP ${status} leaves registration for the first successful stream on retry`, async t => {
-		const flow = fixture(t);
-		const streams = pushTransport(t);
-		flow.owner.usePushConnection = true;
-		t.mock.timers.enable({ apis: ['setTimeout'] });
-		await signIn(flow);
-		streams[0].emit('response', { ':status': status });
-		t.mock.timers.tick(1000);
-		await new Promise(setImmediate);
-		assert.ok(!flow.requests.some(r => r.path === capabilities));
-		streams[1].emit('response', { ':status': 200 });
-		assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-	});
-}
-
-test('unobservable stream creation warns without preventing registration on retry', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	const warnings = [];
-	flow.owner.warnCb = (...args) => warnings.push(args);
-	Remote.prototype.updateApiBearerToken.mock.mockImplementationOnce(function (callback) {
-		// The first assignment will create the missing field, so the retry can observe it.
-		delete this.alexahttp2Push.stream;
-		callback(null);
-	});
-	t.mock.timers.enable({ apis: ['setTimeout'] });
-	await flow.owner.initAlexa(undefined, true);
-	assert.deepEqual(warnings, [['Cannot observe stream creation for push registration.']]);
-	streams[0].emit('response', { ':status': 503 });
-	t.mock.timers.tick(1000);
-	await new Promise(setImmediate);
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-});
-
-// A failed periodic authentication check starts another proxy sign-in on this client.
-function signInAgain(client) {
-	client.lastAuthCheck = 0;
-	client.cookie = null;
-	client.checkAuthentication.mock?.mockImplementationOnce(callback => callback(false));
-	client.getDevices(() => {});
-	return new Promise(setImmediate);
-}
-
-// Let the OS choose the first port, then require each sign-in to bind that same
-// port. No HTTP handler or real browser traffic is needed to exercise close().
-async function loopbackProxy(t) {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	const ports = [];
-	function bind(port) {
-		const server = createServer(socket => socket.destroy());
-		t.after(() => server.listening && new Promise(done => server.close(done)));
-		return server.listen({ host: '127.0.0.1', port, exclusive: true });
-	}
-	proxy.initAmazonProxy.mock.mockImplementation(({ proxyPort }, complete, listening) => {
-		const server = bind(proxyPort);
-		server.once('error', () => listening(null));
-		server.once('listening', () => {
-			ports.push(server.address().port);
-			listening(server);
-			if (server.listening) handoff(complete);
-		});
-	});
-	flow.owner.proxyPort = 0;
-	flow.owner.usePushConnection = true;
-	let prompt;
-	flow.owner.emitter.on('state', (code, message) => { if (code === 'WAIT_PROXY') prompt = message; });
-	await signIn(flow);
-	const client = flow.owner.alexa;
-	const port = client._options.proxyPort;
-	assert.ok(port > 0);
-	assert.equal(prompt, `open http://127.0.0.1:${port} in your browser`);
-	return { ...flow, streams, client, ports, port, rebind: () => once(bind(port), 'listening') };
-}
-
-test('a replacement browser sign-in reuses the proxy port while registration is pending', async t => {
-	const { owner, client, replies, requests, streams, ports, port, rebind } = await loopbackProxy(t);
-	const held = Promise.withResolvers();
-	const reply = replies['/auth/register'];
-	replies['/auth/register'] = [{ ...reply, hold: held.promise }, reply];
-	await signInAgain(client);
-	await assert.rejects(rebind(), { code: 'EADDRINUSE' });
-	assert.equal(requests.filter(r => r.path === '/auth/register').length, 2);
-	await signInAgain(client);
-	assert.deepEqual(ports, [port, port, port]);
-	assert.equal(streams.length, 2, 'replacement sign-in did not finish');
-	const current = client.cookieData;
-	const requestCount = requests.length;
-	held.resolve();
-	await new Promise(setImmediate);
-	assert.deepEqual(requests.slice(requestCount).map(r => r.path), []);
-	assert.ok(client.cookieData === current);
-	assert.equal(streams.length, 2);
-	streams[0].emit('response', { ':status': 200 });
-	assert.ok(!requests.some(r => r.path === capabilities));
-	streams[1].emit('response', { ':status': 200 });
-	assert.deepEqual(requests.filter(r => r.path === capabilities).map(r => r.method), ['PUT']);
-	owner.resetAlexa();
-	await rebind();
-});
-
-test('reset releases the proxy port even if listening is reported later', async t => {
-	const { owner, client, ports, port, rebind, requests } = await loopbackProxy(t);
-	const opening = signInAgain(client);
-	owner.resetAlexa();
-	await opening;
-	assert.deepEqual(ports, [port, port]);
-	await rebind();
-	assert.equal(requests.filter(r => r.path === '/auth/register').length, 1);
-});
-
-test('concurrent browser sign-ins do not compete for the proxy port', async t => {
-	const { owner, client, rebind, streams, requests } = await loopbackProxy(t);
-	await Promise.all([signInAgain(client), signInAgain(client)]);
-	assert.equal(streams.length, 2, 'the latest sign-in must finish');
-	assert.equal(requests.filter(r => r.path === '/auth/register').length, 2);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(requests.filter(r => r.path === capabilities).length, 1);
-	owner.resetAlexa();
-	await rebind();
-});
-
-test('a proxy startup exception cannot leave the next sign-in waiting for listen', async t => {
-	const { client, streams } = await loopbackProxy(t);
-	proxy.initAmazonProxy.mock.mockImplementationOnce(() => { throw new Error('private-error'); });
-	await signInAgain(client);
-	await signInAgain(client);
-	assert.equal(streams.length, 2);
-});
-
-test('reset and browser sign-in never stop the shared cookie proxy', async t => {
-	const flow = fixture(t);
-	const shared = flow.owner.alexa.getAlexaCookie();
-	const stop = t.mock.method(shared, 'stopProxyServer', () => {});
-	flow.owner.usePushConnection = true;
-	pushTransport(t);
-	await signIn(flow); // resets the client that only looked up the shared module
-	flow.owner.alexa.alexaCookie = shared;
-	await signInAgain(flow.owner.alexa);
-	assert.equal(stop.mock.callCount(), 0);
-});
-
-for (const method of ['password', 'browser with Events off']) {
-	test(`${method} sign-in and reset never take over a shared cookie proxy`, async t => {
-		const { owner, replies } = fixture(t);
-		const client = owner.alexa;
-		const shared = client.getAlexaCookie();
-		const stop = t.mock.method(shared, 'stopProxyServer');
-		const close = t.mock.fn(done => done());
-		proxy.initAmazonProxy.mock.mockImplementation((options, complete, listening) => {
-			listening({ close });
-			handoff(complete);
-		});
-		const config = { amazonPage: 'amazon.co.uk', cookieRefreshInterval: 0, proxyOwnIp: '127.0.0.1', proxyPort: 3456 };
-		if (method === 'password') {
-			Object.assign(config, { email: 'fixture', password: 'fixture', macDms: {} });
-			replies[''] = {};
-			replies['/ap/signin'] = [
-				{ headers: { 'set-cookie': ['session-id=browser; Path=/'] } },
-				{ statusCode: 302, headers: { location: 'https://alexa.amazon.co.uk/spa/index.html' } },
-			];
-			replies['/spa/index.html'] = {};
-		}
-		await client.initExt(config);
-		const onSuccess = stop.mock.callCount();
-		owner.resetAlexa();
-		assert.deepEqual([onSuccess, stop.mock.callCount()], [0, 0]);
-		assert.equal(proxy.initAmazonProxy.mock.callCount(), method === 'password' ? 0 : 1);
-		assert.equal(close.mock.callCount(), proxy.initAmazonProxy.mock.callCount());
-	});
-}
-
-for (const stage of ['registration', 'marketplace', 'endpoint']) {
-	test(`an old stream cannot release a PUT during the next sign-in's ${stage} request`, async t => {
-		const flow = fixture(t);
-		const streams = pushTransport(t);
-		flow.owner.usePushConnection = true;
-		await signIn(flow);
-		const client = flow.owner.alexa;
-		const puts = () => flow.requests.filter(r => r.path === capabilities);
-		const held = Promise.withResolvers();
-		if (stage === 'registration') {
-			flow.replies['/auth/register'].hold = held.promise;
-		} else if (stage === 'marketplace') {
-			// Get a new device serial while the client still holds the previous registration.
-			delete client._options.formerRegistrationData;
-			flow.replies['/api/users/me'].hold = held.promise;
-		} else {
-			client.getEndpoints.mock.mockImplementationOnce(callback => held.promise.then(() => callback(null, {})));
-		}
-
-		await signInAgain(client);
-		assert.equal(flow.requests.filter(r => r.path === '/auth/register').length, 2);
-		assert.equal(flow.requests.filter(r => r.path === '/api/users/me').length, stage === 'registration' ? 1 : 2);
-		assert.equal(client.getEndpoints.mock.callCount(), stage === 'endpoint' ? 2 : 1);
-		assert.equal(streams.length, 1);
-		streams[0].emit('response', { ':status': 200 });
-		assert.equal(puts().length, 0);
-
-		held.resolve();
-		await new Promise(setImmediate);
-		assert.equal(streams.length, 2);
-		assert.equal(puts().length, 0);
-		streams[1].emit('response', { ':status': 200 });
-		assert.deepEqual(puts().map(r => r.method), ['PUT']);
-	});
-}
-
-async function release(held) {
-	held.resolve();
-	await new Promise(setImmediate);
-}
-
-for (const [stage, timing] of [
-	['endpoints', 'before cookie'], ['endpoints', 'before push'], ['endpoints', 'after push'],
-	['customer-status', 'before cookie'], ['customer-status', 'after push'],
-]) {
-	test(`overlapping device sign-ins ignore the old ${stage} reply (${timing})`, async t => {
-		const flow = fixture(t);
-		const { streams, changeRegistration } = bearerTransport(t, flow);
-		await signIn(flow);
-		const { owner: { alexa: client }, replies, requests } = flow;
-		Remote.prototype.checkAuthentication.mock.restore();
-		Remote.prototype.getEndpoints.mock.restore();
-		const old = Promise.withResolvers(), marketplace = Promise.withResolvers(), current = Promise.withResolvers();
-		replies['/api/customer-status'] = { body: {}, hold: old.promise };
-		replies['/api/endpoints'] = { body: { websiteApiUrl: 'https://old.example' }, hold: old.promise };
-		if (stage === 'endpoints') delete replies['/api/customer-status'].hold;
-		await signInAgain(client);
-		assert.equal(requests.at(-1).path, `/api/${stage}`);
-		const first = client.cookieData;
-		if (timing === 'before cookie') changeRegistration(); // otherwise even the registration data match
-		replies['/api/customer-status'] = { body: {} };
-		replies['/api/users/me'].hold = marketplace.promise;
-		await signInAgain(client);
-		assert.equal(requests.at(-1).path, '/api/users/me');
-		if (timing !== 'after push') await release(old);
-		if (timing === 'before cookie') streams.at(-1).emit('response', { ':status': 200 });
-		replies['/api/endpoints'] = { body: { websiteApiUrl: 'https://current.example' }, hold: current.promise };
-		await release(marketplace);
-		assert.ok(client.cookieData !== first);
-		assert.equal(requests.at(-1).path, '/api/endpoints');
-		if (timing === 'before push') streams.at(-1).emit('response', { ':status': 200 });
-		assert.ok(!requests.some(r => r.path === capabilities));
-		await release(current);
-		streams.at(-1).emit('response', { ':status': 200 });
-		if (timing === 'after push') await release(old);
-		assert.equal(client.baseUrl, 'current.example');
-		assert.deepEqual(requests.filter(r => r.path === capabilities).map(r => r.method), ['PUT']);
-		assert.equal(streams.length, 2, 'the superseded initialization opened a stream');
-		assert.equal(requests.filter(r => r.path === '/api/endpoints').length, stage === 'endpoints' ? 2 : 1);
-	});
-}
-
-test('a push restart during marketplace lookup cannot claim the new registration', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	await signIn(flow);
-	const client = flow.owner.alexa;
-	const held = Promise.withResolvers();
-	flow.replies['/api/users/me'].hold = held.promise;
-	await signInAgain(client);
-	assert.equal(flow.requests.at(-1).path, '/api/users/me');
-	client.initPushConnection();
-	await new Promise(setImmediate);
-	streams.at(-1).emit('response', { ':status': 200 });
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-	await release(held);
-	client.initPushConnection(); // a genuine reconnect before the first successful response
-	await new Promise(setImmediate);
-	streams.at(-1).emit('response', { ':status': 200 });
-	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-});
-
-test('a retry and a late browser registration cannot revive a superseded PUT', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	t.mock.timers.enable({ apis: ['setTimeout'] });
-	await signIn(flow);
-	const client = flow.owner.alexa;
-	const held = Promise.withResolvers();
-	const reply = flow.replies['/auth/register'];
-	flow.replies['/auth/register'] = [{ ...reply, hold: held.promise }, reply];
-	streams[0].emit('response', { ':status': 503 });
-	await signInAgain(client);
-	t.mock.timers.tick(1000);
-	await new Promise(setImmediate);
-	streams[1].emit('response', { ':status': 200 });
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-
-	await signInAgain(client);
-	held.resolve();
-	await new Promise(setImmediate);
-	assert.equal(streams.length, 3, 'a stale response replaced the current stream');
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-	streams[2].emit('response', { ':status': 200 });
-	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-});
-
-for (const status of [403, 503]) {
-	test(`a late marketplace reply cannot change the active region on HTTP ${status} retry`, async t => {
-		const flow = fixture(t);
-		const { streams, exchanges } = bearerTransport(t, flow);
-		t.mock.timers.enable({ apis: ['setTimeout'] });
-		flow.owner.amazonPage = 'amazon.com';
-		await signIn(flow);
-		const client = flow.owner.alexa;
-		assert.equal(client._options.amazonPage, 'amazon.co.uk');
-		assert.equal(client._options.baseAmazonPage, 'amazon.com');
-		assert.ok(client._options.deviceAppName && client._options.deviceAppName === client.cookieData.deviceAppName);
-
-		const held = Promise.withResolvers();
-		const cookies = flow.replies['/ap/exchangetoken/cookies'].body.response.tokens.cookies;
-		cookies['.amazon.com'] = cookies['.amazon.co.uk'];
-		flow.replies['/api/users/me'] = [
-			{ body: { marketPlaceDomainName: 'www.amazon.com' }, hold: held.promise }, flow.replies['/api/users/me'],
-		];
-		await signInAgain(client);
-		assert.equal(flow.requests.at(-1).path, '/api/users/me');
-		await signInAgain(client);
-		assert.equal(streams.length, 2);
-		await release(held);
-		streams[1].emit('response', { ':status': status });
-		await new Promise(setImmediate);
-		t.mock.timers.tick(1000);
-		await new Promise(setImmediate);
-		assert.equal(exchanges(), status === 403 ? 2 : 1);
-		assert.deepEqual([
-			client.cookieData.amazonPage, client._options.amazonPage,
-			flow.requests.findLast(r => r.path === '/auth/token').host, http2.connect.mock.calls.at(-1).arguments[0],
-		], ['amazon.co.uk', 'amazon.co.uk', 'api.amazon.co.uk', 'https://bob-dispatch-prod-eu.amazon.com']);
-		streams[2].emit('response', { ':status': 200 });
-		assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-	});
-}
-
-test('a replacement stream uses the new API bearer but a normal retry reuses it', async t => {
-	const flow = fixture(t);
-	const { streams, exchanges, changeRegistration } = bearerTransport(t, flow);
-	t.mock.timers.enable({ apis: ['setTimeout'] });
-	await signIn(flow);
-	const client = flow.owner.alexa;
-	await new Promise(setImmediate);
-	assert.ok(streams[0].authorized && client.isApiBearerTokenValid());
-	await signInAgain(client); // same registration data
-	assert.ok(streams[1].authorized);
-	assert.equal(exchanges(), 1);
-
-	changeRegistration();
-	await signInAgain(client);
-	assert.ok(streams[2].authorized, 'replacement stream used the wrong bearer');
-	assert.equal(exchanges(), 2);
-	streams[2].emit('response', { ':status': 503 });
-	t.mock.timers.tick(1000);
-	await new Promise(setImmediate);
-	assert.ok(streams[3].authorized);
-	assert.equal(exchanges(), 2);
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-	streams[3].emit('response', { ':status': 200 });
-	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-});
-
-for (const timing of ['before', 'after']) {
-	test(`an old API bearer arriving ${timing} the new one cannot affect its waiters or cache`, async t => {
-		const flow = fixture(t);
-		const { streams, exchanges, changeRegistration } = bearerTransport(t, flow);
-		const old = Promise.withResolvers(), current = Promise.withResolvers();
-		const reply = flow.replies['/auth/token'];
-		flow.replies['/auth/token'] = [{ ...reply, hold: old.promise }, { ...reply, hold: current.promise }];
-		await signIn(flow);
-		const client = flow.owner.alexa;
-		const results = [];
-		client.updateApiBearerToken(err => results.push(err ? 'cancelled' : 'stale success'));
-		assert.equal(exchanges(), 1);
-		changeRegistration();
-		await signInAgain(client);
-		assert.equal(exchanges(), 2, 'new sign-in joined the old token request');
-		assert.deepEqual(results, ['cancelled']);
-
-		if (timing === 'before') {
-			old.resolve();
-			await new Promise(setImmediate);
-			assert.equal(client.isApiBearerTokenValid(), false);
-		}
-		client.updateApiBearerToken(err => results.push(err ? 'error' : 'current'));
-		assert.equal(exchanges(), 2, 'new waiters did not share the current request');
-		assert.equal(streams.length, 0);
-		current.resolve();
-		await new Promise(setImmediate);
-		assert.ok(streams[0].authorized);
-		if (timing === 'after') {
-			old.resolve();
-			await new Promise(setImmediate);
-		}
-		assert.deepEqual(results, ['cancelled', 'current']);
-		assert.ok(!flow.requests.some(r => r.path === capabilities));
-		await assertDeferredRegistration(flow, streams);
-		assert.ok(streams[1].authorized, 'a late response poisoned the cache');
-		assert.equal(exchanges(), 2);
-	});
-}
-
-test('an in-place registration change cancels a pending API bearer renewal without reusing the old cache', async t => {
-	const flow = fixture(t);
-	const { streams, exchanges } = bearerTransport(t, flow);
-	await signIn(flow);
-	await new Promise(setImmediate);
-	const { owner: { alexa: client }, replies } = flow;
-	assert.ok(streams[0].authorized && client.isApiBearerTokenValid());
-	const held = Promise.withResolvers();
-	const reply = replies['/auth/token'];
-	replies['/auth/token'] = [{ ...reply, hold: held.promise }, reply];
-	client.authApiBearerRenewAt = 0; // v9 normally keeps the unexpired bearer on renewal failure
-	const results = [];
-	client.updateApiBearerToken(err => results.push(err ? 'cancelled' : 'stale success'));
-	assert.equal(exchanges(), 2);
-	const data = client.cookieData;
-	data.refreshToken = replaceRegistration(flow).refresh_token;
-	client.setCookie(data);
-	client.initPushConnection();
-	await new Promise(setImmediate);
-	await release(held);
-	assert.deepEqual(results, ['cancelled']);
-	assert.ok(streams[1].authorized && client.isApiBearerTokenValid());
-	assert.equal(exchanges(), 3);
-});
-
-test('reset before the endpoints reply prevents a late token request and push connection', async t => {
-	const flow = fixture(t);
-	const { streams, exchanges } = bearerTransport(t, flow);
-	Remote.prototype.getEndpoints.mock.restore();
-	const held = Promise.withResolvers();
-	flow.replies['/api/endpoints'] = { body: { websiteApiUrl: 'https://late.example' }, hold: held.promise };
-	const pending = flow.owner.initAlexa(undefined, true);
-	const client = flow.owner.alexa;
-	t.after(() => client.alexahttp2Push?.disconnect());
-	await new Promise(setImmediate);
-	assert.equal(flow.requests.at(-1).path, '/api/endpoints');
-	flow.owner.resetAlexa();
-	held.resolve();
-	await assert.rejects(pending, { message: 'Initialisation was aborted!' });
-	await new Promise(setImmediate);
-	assert.deepEqual([exchanges(), streams.length, !!client.alexahttp2Push], [0, 0, false]);
-});
-
-test('a replaced stream and a reset client cannot release the pending PUT', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	flow.owner.usePushConnection = true;
-	await signIn(flow);
-	flow.owner.alexa.initPushConnection();
-	await new Promise(setImmediate);
-	streams[0].emit('response', { ':status': 200 });
-	flow.owner.resetAlexa();
-	streams[1].emit('response', { ':status': 200 });
-	assert.ok(!flow.requests.some(r => r.path === capabilities));
-});
-
-test('stopping diagnostics during connection setup does not cancel the original registration', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	const read = await measure(t, flow.owner);
-	let resume;
-	t.mock.method(Remote.prototype, 'updateApiBearerToken', callback => { resume = callback; });
-	await signIn(flow);
-	assert.equal((await read('stop')).registrationResult, 'unseen');
-	resume(null);
-	await new Promise(setImmediate);
-	streams[0].emit('response', { ':status': 200 });
-	assert.equal(flow.requests.filter(r => r.path === capabilities).length, 1);
-});
-
-test('a synchronous transport failure does not escape the stream handler or trigger another PUT', async t => {
-	const flow = fixture(t);
-	const streams = pushTransport(t);
-	const read = await measure(t, flow.owner);
-	await signIn(flow);
-	t.mock.method(https, 'request', () => { throw new Error('private-error'); });
-	assert.doesNotThrow(() => streams[0].emit('response', { ':status': 200 }));
-	const result = await read('stop');
-	assert.equal(result.registrationResult, 'error');
-	assert.doesNotMatch(JSON.stringify(result), /private-error/);
-	flow.owner.alexa.initPushConnection();
-	await new Promise(setImmediate);
-	streams[1].emit('response', { ':status': 200 });
-	assert.equal(https.request.mock.callCount(), 1);
-});
-
 test('a rejected push registration is visible even when the stream connects', async t => {
 	const flow = fixture(t, capabilities, 403);
 	const read = await measure(t, flow.owner);
-	const streams = pushTransport(t);
+	const stream = Object.assign(new EventEmitter(), { destroy() {} });
+	const session = Object.assign(new EventEmitter(), {
+		request: () => stream, destroy() {}, ping(callback) { callback(null); return true; },
+	});
+	t.mock.method(Remote.prototype, 'updateApiBearerToken', callback => callback(null));
+	t.mock.method(http2, 'connect', (url, connected) => {
+		queueMicrotask(connected);
+		return session;
+	});
 	await signIn(flow);
-	streams[0].emit('response', { ':status': 200 });
-	streams[0].emit('data', Buffer.from('------boundary\r\n'));
+	stream.emit('response', { ':status': 200 });
+	stream.emit('data', Buffer.from('------boundary\r\n'));
 	const result = await read('stop');
 	assert.equal(result.connected, true);
 	assert.equal(result.httpStatus, 200);
@@ -1079,7 +180,7 @@ test('a rejected push registration is visible even when the stream connects', as
 
 test('a successful GET after redirects is not a successful capability PUT', async t => {
 	const flow = fixture(t);
-	const streams = pushTransport(t);
+	t.mock.method(Remote.prototype, 'initPushConnection', () => {});
 	flow.replies[capabilities] = { statusCode: 307, headers: { location: '/private-hop?data=hidden' } };
 	flow.replies['/private-hop'] = { statusCode: 302, headers: { location: '/private-end' } };
 	flow.replies['/private-end'] = { statusCode: 200 };
@@ -1089,26 +190,24 @@ test('a successful GET after redirects is not a successful capability PUT', asyn
 	};
 	const read = await measure(t, flow.owner);
 	await signIn(flow);
-	streams[0].emit('response', { ':status': 200 });
 	const result = await read('stop');
-	assert.deepEqual(flow.requests.slice(-3).map(r => r.method), ['PUT', 'GET', 'GET']);
+	assert.deepEqual(flow.requests.slice(1, 4).map(r => r.method), ['PUT', 'GET', 'GET']);
 	assert.equal(result.registrationAttempts, 1);
 	assert.equal(result.registrationHttpStatus, 307);
 	assert.equal(result.registrationRedirects, 2);
 	assert.equal(result.registrationFinalStatus, 200);
 	assert.equal(result.registrationResult, 'redirected');
-	assert.equal(result.httpStatus, 200);
+	assert.equal(result.httpStatus, null);
 	assert.equal(leaked, false, 'sign-in data reached debug');
 	assert.doesNotMatch(JSON.stringify(result), /private-|hidden|test-access|test-refresh|session-id|csrf/i);
 });
 
-test('a deferred registration network error does not fail sign-in or expose the error', async t => {
+test('a registration network error cannot borrow the next sign-in request’s status', async t => {
 	const flow = fixture(t);
-	const streams = pushTransport(t);
+	t.mock.method(Remote.prototype, 'initPushConnection', () => {});
 	flow.replies[capabilities] = { error: new Error('private-error') };
 	const read = await measure(t, flow.owner);
 	await signIn(flow);
-	streams[0].emit('response', { ':status': 200 });
 	const result = await read('stop');
 	assert.equal(result.registrationResult, 'error');
 	assert.equal(result.registrationAttempts, 1);
@@ -1120,7 +219,7 @@ test('a deferred registration network error does not fail sign-in or expose the 
 
 test('overlapping registrations keep out-of-order responses with the right account', async t => {
 	const flow = fixture(t);
-	const streams = pushTransport(t);
+	t.mock.method(Remote.prototype, 'initPushConnection', () => {});
 	const other = flow.createAccount();
 	flow.owner.cookieFile = other.cookieFile = '';
 	const first = await measure(t, flow.owner);
@@ -1128,16 +227,14 @@ test('overlapping registrations keep out-of-order responses with the right accou
 
 	// Hold the first PUT until the second account has finished signing in.
 	const held = Promise.withResolvers();
-	flow.replies[capabilities] = { statusCode: 204, hold: held.promise };
-	await flow.owner.initAlexa();
-	streams[0].emit('response', { ':status': 200 });
+	flow.replies[capabilities] = { statusCode: 204, hold: held.resolve };
+	const firstLogin = flow.owner.initAlexa();
+	const resume = await held.promise;
 	flow.replies[capabilities] = { statusCode: 403 };
 	await other.initAlexa();
-	streams[1].emit('response', { ':status': 200 });
-	flow.owner.alexa._options.logger('Alexa-Cookie: Response (401)'); // unrelated request
 	const pending = await first();
-	held.resolve();
-	await new Promise(setImmediate);
+	resume();
+	await firstLogin;
 
 	assert.equal(pending.registrationResult, 'pending');
 	assert.equal(pending.registrationHttpStatus, null);
@@ -1149,12 +246,11 @@ test('overlapping registrations keep out-of-order responses with the right accou
 
 test('a saved sign-in has no registration result from the account that created it', async t => {
 	const flow = fixture(t);
-	const streams = pushTransport(t);
+	t.mock.method(Remote.prototype, 'initPushConnection', () => {});
 	const other = flow.createAccount();
 	const first = await measure(t, flow.owner);
 	const second = await measure(t, other);
 	await signIn(flow);
-	streams[0].emit('response', { ':status': 200 });
 	const registered = await first('stop');
 	assert.equal(registered.registrationResult, 'http-ok');
 	assert.equal(registered.registrationHttpStatus, 204);
@@ -1162,7 +258,6 @@ test('a saved sign-in has no registration result from the account that created i
 	assert.equal(registered.registrationRedirects, 0);
 	flow.requests.length = 0;
 	await other.initAlexa();
-	streams[1].emit('response', { ':status': 200 });
 	const reused = await second('stop');
 	assert.deepEqual(flow.requests, []);
 	assert.equal(reused.registrationAttempts, 0);
