@@ -363,6 +363,61 @@ test('a late web renewal cannot write or restore the previous sign-in', async t 
 	assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 3);
 });
 
+test('a damaged sign-in file fails without logging its contents or starting a proxy', async t => {
+	const { owner, cookieFile, requests } = fixture(t);
+	const warn = t.mock.method(owner, 'warnCb');
+	const message = 'Cannot read saved sign-in. Check File Path or use Fresh Authentication.';
+	for (const contents of [
+		'{broken', 'null', '[]', '{}', 'true', '"text"',
+		...[
+			{ loginCookie: true }, { localCookie: 42 }, { loginCookie: ' \t' }, { localCookie: '' },
+			{ loginCookie: 'test', localCookie: null }, { localCookie: 'test', loginCookie: [] },
+		].map(data => JSON.stringify(data)),
+	]) {
+		fs.writeFileSync(cookieFile, contents);
+		await assert.rejects(owner.initAlexa(), { message });
+		assert.deepEqual(owner.state, { code: 'ERROR', message });
+		assert.equal(owner.initing, false);
+		assert.ok(fs.readFileSync(cookieFile, 'utf8') === contents);
+	}
+	assert.equal(warn.mock.callCount(), 0);
+	assert.equal(proxy.initAmazonProxy.mock.callCount(), 0);
+	assert.equal(requests.length, 0);
+});
+
+test('an unreadable path does not start a replacement sign-in', async t => {
+	const { owner, cookieFile, requests } = fixture(t);
+	fs.mkdirSync(cookieFile);
+	await assert.rejects(owner.initAlexa(), /Cannot read saved sign-in/);
+	assert.equal(owner.state.code, 'ERROR');
+	assert.equal(requests.length, 0);
+});
+
+test('both legacy cookie fields are supported and explicit input still takes precedence', async t => {
+	const { owner, cookieFile } = fixture(t);
+	const start = t.mock.method(Remote.prototype, 'initExt', async () => { throw new Error('test boundary'); });
+	for (const data of [{ loginCookie: 'test' }, { localCookie: 'test' }]) {
+		fs.writeFileSync(cookieFile, JSON.stringify(data));
+		await assert.rejects(owner.initAlexa(), /Account initialisation failed/);
+		assert.deepEqual(start.mock.calls.at(-1).arguments[0].cookie, data);
+	}
+	fs.writeFileSync(cookieFile, '{broken');
+	const input = { loginCookie: 'explicit' };
+	await assert.rejects(owner.initAlexa(input), /Account initialisation failed/);
+	assert.deepEqual(start.mock.calls.at(-1).arguments[0].cookie, input);
+	assert.equal(start.mock.callCount(), 3);
+});
+
+test('whitespace allows first sign-in and Fresh Authentication can replace a damaged file', async t => {
+	const flow = fixture(t);
+	fs.writeFileSync(flow.cookieFile, ' \n\t');
+	await signIn(flow);
+	fs.writeFileSync(flow.cookieFile, '{broken');
+	const result = await flow.owner.initAlexa(undefined, true);
+	assert.equal(flow.owner.state.code, 'READY');
+	assert.deepEqual(JSON.parse(fs.readFileSync(flow.cookieFile, 'utf8')), result);
+});
+
 // Run the actual account logger and cookie library; only the transport is simulated.
 async function measure(t, owner) {
 	owner.usePushConnection = true;

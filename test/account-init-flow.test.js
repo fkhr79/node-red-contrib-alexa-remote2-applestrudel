@@ -585,7 +585,7 @@ test('a late Initialise response stays silent while the new session reads its co
 	assert.deepEqual(start.sent, []);
 	assert.equal(owner.initing, true);
 
-	finishRead(null, JSON.stringify({ loginCookie: true }));
+	finishRead(null, JSON.stringify({ loginCookie: 'test' }));
 	await setImmediate();
 	await devices('New');
 	assert.equal(owner.state.code, 'READY');

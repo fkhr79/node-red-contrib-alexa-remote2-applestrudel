@@ -8,6 +8,19 @@ const tools = require('../lib/common.js');
 const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
 const pjson = require('../package.json')
 
+// Only a missing or blank file means first sign-in. Older files may have
+// either cookie field; if both are present, neither may be malformed.
+async function readProxySignIn(file) {
+	const text = await readFileAsync(file, 'utf8');
+	if (!text.trim()) return;
+	const data = JSON.parse(text);
+	const fields = ['loginCookie', 'localCookie'].filter(key => Object.hasOwn(data ?? {}, key));
+	if (!fields.length || fields.some(key => typeof data[key] !== 'string' || !data[key].trim())) {
+		throw new Error('Invalid sign-in file.');
+	}
+	return data;
+}
+
 // we are building all sorts of json payloads to send to the webpage when
 // initializing the account (can be updated via an 'update' query or account.updateAlexa)
 // they are built by the account.builders and stored in account.ui
@@ -499,9 +512,11 @@ module.exports = function (RED) {
 						cookieData = tools.clone(input);
 					} else if (this.cookieFile && !ignoreFile) {
 						try {
-							cookieData = JSON.parse(await readFileAsync(this.cookieFile, 'utf8')) || undefined;
+							cookieData = await readProxySignIn(this.cookieFile);
 						} catch (error) {
-							if (alexa === this.alexa) this.warnCb(error);
+							if (error.code !== 'ENOENT') {
+								throw initError('Cannot read saved sign-in. Check File Path or use Fresh Authentication.');
+							}
 						}
 						requireCurrent(alexa);
 					}
