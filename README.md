@@ -167,27 +167,6 @@ Start with the message under your Alexa node or in its edit window. [Check the N
 To run an **Alexa Init** action, select the same **Account** and choose the action under **Option**. Connect an **Inject** node to **Alexa Init**, click **Deploy**, then click the Inject button once. Leave the output unconnected for sign-in actions: it can contain private sign-in data.
 
 <details>
-<summary>Which servers does my Alexa account actually use?</summary>
-
-Select **Regional Diagnostics** on a separate **Alexa Init** node for the same account. Connect only this diagnostic output to **Debug** and inject a timestamp. This reads existing observations without signing in, reconnecting or making extra requests.
-
-| In `msg.payload` | What it tells you |
-|---|---|
-| `configured` | Your Service Host, Page, Language and optional Push Dispatch Host. A blank push setting (`null`) means automatic selection. |
-| `detected.amazonPage` | The marketplace in the sign-in data, which may have been saved earlier. |
-| `detected.websiteApiHost` | The server Amazon assigned for API requests. This alone does not prove that a device query worked. |
-| `detected.serviceHost` | The server that answered the latest device query with a successful HTTP response and a device list. An empty list counts. |
-| `detected.pushHost` | The server that accepted the current push stream with HTTP 200. This alone does not prove that events arrive. |
-
-Check `verification.deviceQuery`, `pushConnection` and `pushEvents` separately. `passed` means the corresponding response or event was observed. `unseen` means there is no evidence yet, not that the region is wrong. `pending` means a response is outstanding, `failed` means the attempt failed and `disconnected` means the stream ended. With **Events** off, both push checks show `disabled`.
-
-To check delivery, read `verification.volumeEvents`, change the volume on an Echo and inject again. An increase shows that the account received a volume event, not which device sent it. The counter starts again on each new stream. A ping does not count.
-
-Missing values are `null`. Unrecognized hosts, marketplaces and languages are shown as `other` instead of echoing arbitrary text. The snapshot contains no input fields, sign-in credentials, event contents or device IDs.
-
-</details>
-
-<details>
 <summary>Why do I have to sign in again after a deploy or restart?</summary>
 
 **Why this happens:** With **Proxy**, Node-RED tries to reuse your saved sign-in. The file may be missing or unreadable, or Amazon may no longer accept the saved sign-in.

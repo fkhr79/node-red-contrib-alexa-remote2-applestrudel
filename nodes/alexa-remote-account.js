@@ -6,7 +6,6 @@ const EventEmitter = require('events');
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
 const { createAttemptLog, recordRegistration } = require('../lib/push-diagnostics');
-const { watchPush } = require('../lib/regional-diagnostics');
 const { cancel: cancelPushRegistration } = require('../lib/push-registration');
 const pjson = require('../package.json')
 
@@ -330,7 +329,6 @@ module.exports = function (RED) {
 		this.debugCb = tools.nodeGetDebugCb(this);
 		this.logCb = tools.nodeGetLogCb(this);
 		const logPushAttempt = createAttemptLog(this);
-		this.emitter.on('push-attempt', () => watchPush(this.alexa));
 		this.warnCb = tools.nodeGetWarnCb(this);
 		this.errorCb = tools.nodeGetErrorCb(this);
 

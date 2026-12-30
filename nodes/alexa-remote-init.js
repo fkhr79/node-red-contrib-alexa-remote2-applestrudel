@@ -5,13 +5,8 @@ module.exports = function (RED) {
 		RED.nodes.createNode(this, input);
 		tools.assignNode(RED, this, ['account'], input);
 		tools.assign(this, ['option'], input);
-		const diagnostics = this.option === 'pushDiagnostics' || this.option === 'regionalDiagnostics';
+		const diagnostics = this.option === 'pushDiagnostics';
 		if(!tools.nodeSetup(this, input, !diagnostics)) return;
-		if (this.option === 'regionalDiagnostics') {
-			const { snapshot } = require('../lib/regional-diagnostics');
-			this.on('input', () => this.send({ payload: snapshot(this.account) }));
-			return;
-		}
 		if(diagnostics) return require('../lib/push-diagnostics').setup(this);
 
 		let closed = false;
