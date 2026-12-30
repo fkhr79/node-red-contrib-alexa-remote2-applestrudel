@@ -80,6 +80,7 @@ test('push diagnostics separate transport, complete messages, commands, events a
 		status: 'stopped', connected: true, stateSync: 'unseen', elapsedMs: result.elapsedMs, autoQueryActivities: false,
 		stateSyncSetEndpoint: 'unseen',
 		httpPing: { attempts: 0, successes: 0, result: 'unseen' },
+		previousAttempts: [], pushHost: null, dataBytes: Buffer.byteLength(frame + '{}{bad}' + envelope({ resourceMetadata: 'bad' })),
 		fromSetup: false, connectionAttempt: null, streamSeen: true, httpStatus: null, firstDataMs: null,
 		registrationAttempts: 0, registrationRedirects: 0, registrationResult: 'unseen',
 		registrationHttpStatus: null, registrationFinalStatus: null,
@@ -488,6 +489,34 @@ test('a synchronous HTTP/2 setup error ends the window even without a disconnect
 	assert.deepEqual(await diag.read(), end);
 	assert.doesNotMatch(JSON.stringify([diag.sent, diag.statuses]), /private-/);
 });
+
+for (const stage of ['session', 'request']) {
+	test(`a current ${stage} error before the stream is a setup error even with a session object`, async t => {
+		const owner = account();
+		const diag = await arm(t, owner);
+		const client = owner.alexa;
+		t.after(() => client.resetExt());
+		const failure = new Error('private-failure');
+		const session = Object.assign(new EventEmitter(), { destroy() {}, request() { throw failure; } });
+		t.mock.method(http2, 'connect', (url, connected) => {
+			if (stage === 'request') queueMicrotask(connected);
+			return session;
+		});
+		client.updateApiBearerToken = callback => callback(null);
+		const errors = [];
+		client.on('ws-error', error => errors.push(error));
+		client.initPushConnection();
+		if (stage === 'session') session.emit('error', failure);
+		await setImmediate();
+		assert.deepEqual(errors, [failure]);
+		const end = await diag.read();
+		assert.equal(end.status, 'setup-error');
+		assert.equal(end.pushErrors, 1);
+		assert.equal(end.streamSeen, false);
+		assert.equal(owner.emitter.listenerCount('state'), 0);
+		assert.doesNotMatch(JSON.stringify(diag.sent), /private-/);
+	});
+}
 
 for (const duringRead of [false, true]) {
 	test(`reset during a pending file read ends a window started ${duringRead ? 'during' : 'before'} the read`, async t => {

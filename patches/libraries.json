@@ -4,7 +4,7 @@
 		"files": {
 			"alexa-cookie.js": {
 				"original": "f6779d23db7ff3353f29ed73c895f014d2b72ed63ee8dcc1961e182552331f21",
-				"patched": "82955e5561afb7699d967477e485b8f482aa7bc4ba7db98e1b5f3c319b018fcc"
+				"patched": "620f35040f339b1e2d2ac297e8415f37533d538446435ad60a2f4521325b0d91"
 			},
 			"lib/proxy.js": {
 				"original": "b91c9106d60c2f26b02d6ac3bcc45c765207a4d4004eb30db69e679e2cf31371",
@@ -12,7 +12,7 @@
 			},
 			"guarded-refresh.js": {
 				"from": "alexa-cookie.js",
-				"patched": "75dcd124b85c49003102cfea62a9a931f2137ab2825bdafc5c087590183817ab"
+				"patched": "28a39e960eba5b7a3c63b0d663cadaffa30f24eab8d81b66789d3eeea313fdd0"
 			}
 		}
 	},
@@ -21,11 +21,11 @@
 		"files": {
 			"build/cjs/alexa-remote.js": {
 				"original": "4251a3ae4f05e081fca90d9e9a438221638943e07617b69178f0698b869f3d03",
-				"patched": "969f46c14b0316bfdb34d89b259789ca24a7b37430a986c6f2bc02bfc8f0ea7e"
+				"patched": "0afa7a8fb09a07949c2354335d463a6b439fe6274e49eacfa752de542e1126b2"
 			},
 			"build/cjs/alexa-http2push.js": {
 				"original": "8670a3e3f2f31528a14cd8da5e7d3efa5d117b18c3219481a234a019460a25c8",
-				"patched": "0c34465536a6b51d3e7bd72f09cbd9c0d5b6dbab6138dc5408fd12b041147962"
+				"patched": "98827d700efc3ea1dddcc04ab1ff41d97f9c11801883f403aa6a3cf4571d745f"
 			}
 		}
 	}

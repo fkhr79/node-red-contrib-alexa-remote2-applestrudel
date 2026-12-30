@@ -5,7 +5,7 @@ const EventEmitter = require('events');
 
 const AlexaRemote = require('../lib/alexa-remote-ext.js');
 const tools = require('../lib/common.js');
-const { createAttemptLog, recordRegistration, traceWindow } = require('../lib/push-diagnostics');
+const { createAttemptLog, recordRegistration, traceWindow, capabilityTrace, tokenTrace, stalePushSignal, attemptId } = require('../lib/push-diagnostics');
 const { watchPush } = require('../lib/regional-diagnostics');
 const { startHttpPing } = require('../lib/push-http-ping');
 const { cancel: cancelPushRegistration } = require('../lib/push-registration');
@@ -478,6 +478,11 @@ module.exports = function (RED) {
 			let config = {};
 			tools.assign(config, ['proxyOwnIp', 'proxyPort', 'alexaServiceHost', 'pushDispatchHost', 'amazonPage', 'acceptLanguage', 'onKeywordInLanguage', 'userAgent', 'usePushConnection', 'autoQueryActivityOnTrigger'], this);
 			config.pushTraceWindow = push => traceWindow(alexa, push);
+			config.pushAttemptId = attemptId;
+			config.stalePushSignal = stalePushSignal;
+			config.tokenTrace = () => tokenTrace(alexa);
+			config.capabilityTrace = () => capabilityTrace(alexa);
+			config.onPushChannel = info => this.logCb(`Push channel ${JSON.stringify(info)}`);
 			if (this.usePushConnection) {
 				config.onStateSync = (result, setEndpoint) => {
 					this.logCb(`SynchronizeState POST: ${result}`);

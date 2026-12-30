@@ -1,5 +1,5 @@
 diff --git a/node_modules/alexa-cookie2/alexa-cookie.js b/node_modules/alexa-cookie2/alexa-cookie.js
-index ce6f172..e471752 100644
+index ce6f172..e9316b7 100644
 --- a/node_modules/alexa-cookie2/alexa-cookie.js
 +++ b/node_modules/alexa-cookie2/alexa-cookie.js
 @@ -19,8 +19,8 @@ const defaultUserAgentLinux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.3
@@ -35,7 +35,7 @@ index ce6f172..e471752 100644
          if (typeof info === 'function') {
              callback = info;
              info = {
-@@ -93,11 +97,54 @@ function AlexaCookie() {
+@@ -93,11 +97,64 @@ function AlexaCookie() {
              removeContentLength = true;
          }
 
@@ -52,7 +52,17 @@ index ce6f172..e471752 100644
 +            verb = options.method || 'GET';
 +            trace('outbound', options.host, null, null, verb, origin);
 +        }
++        if (info.capabilities && !info.requests.length) info.transfer = _options.capabilityTrace?.();
++        const transfer = info.transfer?.(options.method, options.host);
          const req = https.request(options, (res) => {
++            if (transfer) {
++                transfer.response(res.statusCode, res.headers);
++                res.on('data', transfer.data);
++                res.once('end', () => transfer.end('end'));
++                res.once('aborted', () => transfer.end('aborted'));
++                res.once('error', () => transfer.end('error'));
++                res.once('close', () => transfer.end('close'));
++            }
 +            if (info.capabilities) _options.onCapabilityResponse?.(options.method, res.statusCode);
 +            if (trace) trace(role, options.host, res.socket, res.statusCode, verb, origin);
 +            if (origin === 'capabilities' && _options.pushRegistration) {
@@ -90,7 +100,23 @@ index ce6f172..e471752 100644
                  _options.logger && _options.logger(`Alexa-Cookie: Response (${res.statusCode})${res.headers.location ? ` - Redirect to ${res.headers.location}` : ''}`);
                  //options.url = res.headers.location;
                  const u = url.parse(res.headers.location);
-@@ -157,9 +204,13 @@ function AlexaCookie() {
+@@ -124,6 +181,7 @@ function AlexaCookie() {
+         });
+
+         req.on('error', (e) => {
++            if (transfer) transfer.end('error');
+             if (typeof callback === 'function' && callback.length >= 2) {
+                 return callback(e, null, null, info);
+             }
+@@ -131,6 +189,7 @@ function AlexaCookie() {
+         if (options && options.body) {
+             req.write(options.body);
+         }
++        if (transfer) transfer.sent(Buffer.byteLength(options.body || ''));
+         req.end();
+     };
+
+@@ -157,9 +216,13 @@ function AlexaCookie() {
          _options.logger && _options.logger(`Alexa-Cookie: Use as Login-Amazon-URL: ${_options.amazonPage}`);
 
          _options.baseAmazonPage = _options.baseAmazonPage || 'amazon.com';
@@ -105,7 +131,7 @@ index ce6f172..e471752 100644
          _options.logger && _options.logger(`Alexa-Cookie: Use as Device-App-Name: ${_options.deviceAppName}`);
 
          if (!_options.baseAmazonPageHandle && _options.baseAmazonPageHandle !== '') {
-@@ -277,7 +328,15 @@ function AlexaCookie() {
+@@ -277,7 +340,15 @@ function AlexaCookie() {
              __options = {};
          }
 
@@ -121,7 +147,7 @@ index ce6f172..e471752 100644
 
          if (!email || !password) {
              __options.proxyOnly = true;
-@@ -408,11 +467,20 @@ function AlexaCookie() {
+@@ -408,11 +479,20 @@ function AlexaCookie() {
          }
 
          function prepareResult(err, data) {
@@ -143,7 +169,7 @@ index ce6f172..e471752 100644
          }
      };
 
-@@ -420,14 +488,20 @@ function AlexaCookie() {
+@@ -420,14 +500,20 @@ function AlexaCookie() {
          return (_options && _options.deviceAppName) || defaultAppName;
      };
 
@@ -166,7 +192,7 @@ index ce6f172..e471752 100644
              const deviceSerialBuffer = Buffer.alloc(16);
              for (let i = 0; i < 16; i++) {
                  deviceSerialBuffer.writeUInt8(Math.floor(Math.random() * 255), i);
-@@ -446,6 +520,7 @@ function AlexaCookie() {
+@@ -446,6 +532,7 @@ function AlexaCookie() {
              Register App
           */
 
@@ -174,7 +200,7 @@ index ce6f172..e471752 100644
          const registerData = {
              'requested_extensions': [
                  'device_info',
-@@ -456,15 +531,15 @@ function AlexaCookie() {
+@@ -456,15 +543,15 @@ function AlexaCookie() {
                  'domain': `.${_options.baseAmazonPage}`
              },
              'registration_data': {
@@ -195,7 +221,7 @@ index ce6f172..e471752 100644
              },
              'auth_data': {
                  // Filled below
-@@ -549,7 +624,7 @@ function AlexaCookie() {
+@@ -549,7 +636,7 @@ function AlexaCookie() {
                  Cookie = addCookies(Cookie, {'set-cookie': newCookies});
              }
 
@@ -204,7 +230,7 @@ index ce6f172..e471752 100644
                  /*
                      Get Amazon Marketplace Country
                  */
-@@ -593,6 +668,7 @@ function AlexaCookie() {
+@@ -593,6 +680,7 @@ function AlexaCookie() {
 
                              Cookie = addCookies(Cookie, response.headers);
 
@@ -212,7 +238,7 @@ index ce6f172..e471752 100644
                              if (body && body.marketPlaceDomainName) {
                                  const pos = body.marketPlaceDomainName.indexOf('.');
                                  if (pos !== -1) _options.amazonPage = body.marketPlaceDomainName.substr(pos + 1);
-@@ -608,6 +684,7 @@ function AlexaCookie() {
+@@ -608,6 +696,7 @@ function AlexaCookie() {
                          _options.logger && _options.logger('Ignore error while getting user data and amazonPage because previously set amazonPage is available');
                      }
 
@@ -220,7 +246,7 @@ index ce6f172..e471752 100644
                      loginData.loginCookie = Cookie;
 
                      getLocalCookies(loginData.amazonPage, loginData.refreshToken, (err, localCookie) => {
-@@ -632,11 +709,20 @@ function AlexaCookie() {
+@@ -632,11 +721,20 @@ function AlexaCookie() {
                          });
                      });
                  });
@@ -243,7 +269,7 @@ index ce6f172..e471752 100644
          /*
              Register Capabilities - mainly needed for HTTP/2 push infos
           */
-@@ -657,12 +743,12 @@ function AlexaCookie() {
+@@ -657,12 +755,12 @@ function AlexaCookie() {
              // New
              // {"envelopeVersion":"20160207","legacyFlags":{"SUPPORTS_TARGET_PLATFORM":"TABLET","SUPPORTS_SECURE_LOCKSCREEN":false,"SUPPORTS_DATAMART_NAMESPACE":"Vox","AXON_SUPPORT":true,"SUPPORTS_DROPIN_OUTBOUND":true,"SUPPORTS_LYRICS_IN_CARD":false,"VOICE_PROFILE_SWITCHING_DISABLED":true,"SUPPORTS_ARBITRATION":true,"SUPPORTS_HOME_AUTOMATION":true,"SUPPORTS_KEYS_IN_HEADER":false,"SUPPORTS_TTS_SPEECHMARKS":true,"AUDIO_PLAYER_SUPPORTS_TTS_URLS":false,"SUPPORTS_SIP_OUTBOUND_CALLING":true,"SUPPORTS_MIXING_BEHAVIOR_FOR_AUDIO_PLAYER":false,"SUPPORTS_COMMS":true,"SCREEN_WIDTH":1170,"SUPPORTS_VIDEO_CALLING":true,"FRIENDLY_NAME_TEMPLATE":"VOX","SUPPORTS_PFM_CHANGED":true,"SPEECH_SYNTH_SUPPORTS_TTS_URLS":false,"SUPPORTS_SCRUBBING":true},"capabilities":[{"type":"AlexaInterface","interface":"AudioPlayer","version":"1.3"},{"version":"1.0","type":"AlexaInterface","interface":"Settings"},{"interface":"System","type":"AlexaInterface","version":"1.0"},{"type":"AlexaInterface","interface":"AudioActivityTracker","version":"1.0"},{"interface":"SpeechRecognizer","version":"2.3","type":"AlexaInterface"},{"type":"AlexaInterface","interface":"Speaker","version":"1.0"},{"type":"AlexaInterface","version":"1.0","interface":"SpeechSynthesizer"},{"type":"AlexaInterface","version":"0.1","interface":"CardRenderer"},{"interface":"PlaybackController","type":"AlexaInterface","version":"1.0"},{"version":"1.1","type":"AlexaInterface","interface":"Navigation"},{"version":"1.1","type":"AlexaInterface","interface":"InteractionModel"},{"type":"AlexaInterface","version":"1.1","interface":"Geolocation"}]}
          };
@@ -261,7 +287,7 @@ index ce6f172..e471752 100644
              }
              callback && callback();
          });
-@@ -681,10 +767,10 @@ function AlexaCookie() {
+@@ -681,10 +779,10 @@ function AlexaCookie() {
              'source_token': refreshToken,
              'requested_token_type': 'auth_cookies',
              'source_token_type': 'refresh_token',
@@ -274,7 +300,7 @@ index ce6f172..e471752 100644
          };
          const options = {
              host: `www.${amazonPage}`,
-@@ -780,7 +866,8 @@ function AlexaCookie() {
+@@ -780,7 +878,8 @@ function AlexaCookie() {
              });
          };
 
@@ -284,7 +310,7 @@ index ce6f172..e471752 100644
              registerTokenCapabilities(loginData.accessToken, updateLocalCookies);
              return;
          }
-@@ -804,18 +891,27 @@ function AlexaCookie() {
+@@ -804,18 +903,27 @@ function AlexaCookie() {
 
          initConfig();
 
@@ -477,24 +503,28 @@ index a8398f8..39510b6 100644
                  'frc': initialCookies.frc,
                  'map-md': initialCookies['map-md'],
 diff --git a/node_modules/alexa-cookie2/alexa-cookie.js b/node_modules/alexa-cookie2/guarded-refresh.js
+index e9316b7..15b6198 100644
 --- a/node_modules/alexa-cookie2/alexa-cookie.js
 +++ b/node_modules/alexa-cookie2/guarded-refresh.js
-@@ -110,6 +110,7 @@
+@@ -110,6 +110,7 @@ function AlexaCookie() {
              verb = options.method || 'GET';
              trace('outbound', options.host, null, null, verb, origin);
          }
 +        if (_options.isRefreshSuperseded?.()) return callback(new Error('Sign-in superseded.'));
+         if (info.capabilities && !info.requests.length) info.transfer = _options.capabilityTrace?.();
+         const transfer = info.transfer?.(options.method, options.host);
          const req = https.request(options, (res) => {
-             if (info.capabilities) _options.onCapabilityResponse?.(options.method, res.statusCode);
-             if (trace) trace(role, options.host, res.socket, res.statusCode, verb, origin);
-@@ -715,5 +716,5 @@
+@@ -726,7 +727,7 @@ function AlexaCookie() {
+             const deferredRegistration = _options.pushRegistration;
              if (!deferredRegistration) return registerTokenCapabilities(accessToken, resolveMarketplace);
              // Keep the original access token in a one-shot callback until the push stream accepts this sign-in.
 -            if (!selectSerial || !accessToken || !deferredRegistration.defer(() => registerTokenCapabilities(accessToken, null, deferredRegistration))) {
 +            if (!selectSerial || !accessToken || !deferredRegistration.defer(done => registerTokenCapabilities(accessToken, done, deferredRegistration))) {
                  return callback(new Error('Cannot defer capability registration.'), null);
              }
-@@ -747,7 +748,13 @@
+             resolveMarketplace();
+@@ -758,10 +759,16 @@ function AlexaCookie() {
+         // Send only status messages to the deferred registration observer, not request options or response bodies.
          const log = deferredRegistration ? line => deferredRegistration.record(line) : _options.logger;
          log && log('Alexa-Cookie: Register capabilities');
 -        request(options, { requests: [], capabilities: true }, (error, response) => {
@@ -503,10 +533,12 @@ diff --git a/node_modules/alexa-cookie2/alexa-cookie.js b/node_modules/alexa-coo
 +            const ok = !error && (response.statusCode === 204 || response.statusCode === 200);
 +            if (!ok) {
                  log && log('Alexa-Cookie: Could not set capabilities, Push connection might not work!');
-+            }
+             }
 +            if (deferredRegistration) {
 +                // A redirected GET or a PUT stripped of authorization cannot confirm this registration.
 +                const last = info?.requests[info.requests.length - 1]?.options;
 +                return callback?.(ok && last?.method === 'PUT' && !!last.headers.authorization);
-             }
++            }
              callback && callback();
+         });
+     };

@@ -328,13 +328,15 @@ test('regional: only a command parsed on the accepted stream proves delivery, no
 	assert.equal(initial.detected.pushHost, 'avs-alexa-13-na.amazon.com');
 	assert.equal(initial.verification.pushConnection, 'passed');
 	assert.equal(initial.verification.pushEvents, 'unseen');
-	await diagnostic.input({ payload: 'stop' });
+	await diagnostic.input({ payload: 'report' });
 	assert.equal(diagnostic.sent.at(-1).payload.initialPing, 'ack');
 	first.emit('close');
 	assert.equal((await read()).detected.pushHost, null);
 	client._options.pushDispatchHost = 'bob-dispatch-prod-fe.amazon.com';
 	t.mock.timers.tick(1000);
 	// An old session can still report an error before the new stream exists.
+	const forwarded = [];
+	client.on('ws-error', error => forwarded.push(error));
 	first.session.emit('error', new Error('private-error'));
 	await setImmediate();
 	const second = streams[1];
@@ -345,6 +347,13 @@ test('regional: only a command parsed on the accepted stream proves delivery, no
 	const frame = Buffer.from(JSON.stringify({ directive: { payload: { renderingUpdates: [{ resourceMetadata }] } } }));
 	first.emit('data', frame);
 	first.emit('error', new Error('private-error'));
+	await diagnostic.input({ payload: 'stop' });
+	const resumed = diagnostic.sent.at(-1).payload;
+	assert.equal(resumed.status, 'stopped');
+	assert.equal(resumed.previousAttempts.length, 1);
+	assert.equal(resumed.httpStatus, 200);
+	assert.equal(resumed.pushErrors, 0);
+	assert.equal(forwarded.length, 2, 'diagnostics do not swallow application errors');
 	client.alexahttp2Push.emit('command', 'PUSH_LIST_ITEM_CHANGE', {});
 	second.emit('data', frame.subarray(0, 20));
 	const partial = await read();
@@ -435,7 +444,7 @@ test('push attempts do not credit a retry for a late ping, command or error from
 	assert.deepEqual(logs, before);
 });
 
-test('push attempts distinguish a pre-ready retry, replacement and reset without extending diagnostics', async t => {
+test('push attempts follow a pre-ready retry and replacement without extending diagnostics', async t => {
 	const { owner, init, devices, close } = fixture(t);
 	const logs = [];
 	owner.log = line => logs.push(line);
@@ -467,11 +476,14 @@ test('push attempts distinguish a pre-ready retry, replacement and reset without
 	await setImmediate();
 	streams[1].emit('data', Buffer.from('------boundary\r\n'));
 	assert.equal(owner.state.code, 'INIT_PROXY');
-	assert.equal(logs.at(-1), `Push attempt ${run}/2: retry`);
+	assert.equal(logs.filter(line => line.startsWith('Push attempt ')).at(-1), `Push attempt ${run}/2: retry`);
 	await devices();
-	assert.deepEqual(await read(), rejected);
-	assert.equal((await read('start')).connectionAttempt, `${run}/2`);
-	t.mock.timers.tick(10 * 60 * 1000 - 1);
+	const retry = await read();
+	assert.equal(retry.connectionAttempt, `${run}/2`);
+	assert.equal(retry.dataChunks, 1);
+	assert.equal(retry.previousAttempts[0].httpStatus, 403);
+	assert.equal(retry.previousAttempts[0].connectionAttempt, rejected.connectionAttempt);
+	t.mock.timers.tick(10 * 60 * 1000 - 1001);
 	assert.equal((await read()).status, 'running');
 	t.mock.timers.tick(1);
 	const expired = await read();
@@ -491,9 +503,11 @@ test('push attempts distinguish a pre-ready retry, replacement and reset without
 	streams[2].emit('close');
 	command();
 	const replaced = await read();
-	assert.equal(replaced.status, 'disconnected');
-	assert.equal(replaced.connectionAttempt, `${run}/3`);
-	assert.equal(replaced.rawEvents, 0);
+	assert.equal(replaced.status, 'running');
+	assert.equal(replaced.connectionAttempt, `${run}/4`);
+	assert.equal(replaced.rawEvents, 1);
+	assert.equal(replaced.previousAttempts[0].connectionAttempt, `${run}/3`);
+	assert.equal(replaced.previousAttempts[0].rawEvents, 0);
 	assert.equal((await read('start')).connectionAttempt, `${run}/4`);
 	close();
 	assert.deepEqual(logs.filter(line => line.startsWith('Push attempt ')), [

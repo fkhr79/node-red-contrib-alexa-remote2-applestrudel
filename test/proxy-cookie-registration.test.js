@@ -1025,6 +1025,289 @@ function checkTarget(streams, i, host) {
 	assert.equal(streams[i].headers[':path'], '/v20160207/directives');
 }
 
+function channelLog(owner) {
+	const events = [];
+	owner.log = line => {
+		if (line.startsWith('Push channel ')) events.push(JSON.parse(line.slice('Push channel '.length)));
+	};
+	return events;
+}
+
+test('channel log: GET and POST decisions, actual destination and readiness remain distinct without a measurement', async t => {
+	const { owner, streams } = freshPush(t);
+	const events = channelLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	await owner.initAlexa(undefined, true);
+	const first = streams[0];
+	first.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	first.emit('data', endpointDirective);
+	first.emit('data', setEndpoint(`https://${classicHost}/private-path`));
+	const [post] = first.posts;
+	post.emit('response', { ':status': 200, 'content-type': 'application/json' });
+	post.emit('data', setEndpoint(`https://${newHost}/private-path?secret`));
+	post.emit('end');
+	const history = () => events.map(e => [e.event, e.host, e.source ?? e.status]);
+	assert.deepEqual(history().slice(0, 3), [
+		['selected', classicHost, 'default'], ['GET', classicHost, undefined], ['response', classicHost, 200],
+	]);
+	assert.deepEqual(events.filter(e => e.event === 'SetEndpoint').map(e => [e.source, e.decision, e.host, e.target]), [
+		['GET', 'invalid', classicHost, null], ['GET', 'unchanged', classicHost, classicHost], ['POST', 'accepted', classicHost, newHost],
+	]);
+	assert.ok(events.every(e => e.attempt === events[0].attempt && e.host === classicHost));
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	const second = streams[1];
+	second.emit('response', { ':status': 200 });
+	assert.equal(events.some(e => e.event === 'ready'), false);
+	second.posts[0].emit('response', { ':status': 204 });
+	second.posts[0].emit('end');
+	assert.deepEqual(history().slice(-4), [
+		['selected', newHost, 'stored'], ['GET', newHost, undefined], ['response', newHost, 200], ['ready', newHost, undefined],
+	]);
+	assert.notEqual(events.at(-1).attempt, events[0].attempt);
+	const region = mount(t, 'init', owner, { option: 'regionalDiagnostics' });
+	await region.input({});
+	assert.equal(region.sent.at(-1).payload.detected.pushHost, newHost);
+	assert.doesNotMatch(JSON.stringify(events), /private-|secret|Bearer|accessToken|deviceSerial/);
+});
+
+test('push history: one window follows an actual move and preserves separate stream counters', async t => {
+	const { owner, streams } = freshPush(t);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	const [old] = streams;
+	old.emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	old.posts[0].emit('response', { ':status': 204 });
+	old.posts[0].emit('end');
+	old.emit('data', validChange);
+	const before = await read();
+	assert.equal(before.pushHost, classicHost);
+	assert.equal(before.dataBytes, validChange.length);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	const next = streams[1];
+	next.emit('response', { ':status': 200 });
+	next.posts[0].emit('response', { ':status': 204 });
+	next.posts[0].emit('end');
+	old.emit('data', volumeFrame(15));
+	next.emit('data', volumeFrame(30));
+	const now = await read();
+	assert.equal(now.status, 'running');
+	assert.equal(now.pushHost, newHost);
+	assert.notEqual(now.connectionAttempt, before.connectionAttempt);
+	assert.equal(now.dataBytes, volumeFrame(30).length);
+	assert.equal(now.commands, 1);
+	assert.equal(now.registrationAttempts, 0);
+	assert.equal(now.previousAttempts.length, 1);
+	assert.equal(now.previousAttempts[0].connectionAttempt, before.connectionAttempt);
+	assert.equal(now.previousAttempts[0].dataBytes, validChange.length);
+	assert.equal(now.previousAttempts[0].registrationAttempts, 1);
+	now.previousAttempts[0].httpStatus = 999;
+	assert.equal((await read('stop')).previousAttempts[0].httpStatus, 200);
+});
+
+test('traffic: a capability redirect cannot enter a second measurement on the same stream', async t => {
+	const { owner, streams, replies, requests } = freshPush(t);
+	const first = Promise.withResolvers();
+	replies[capabilities] = { statusCode: 307, headers: { location: '/second' }, hold: first.promise };
+	replies['/second'] = { statusCode: 204 };
+	const events = trafficLog(owner);
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	streams[0].emit('response', { ':status': 200 });
+	assert.ok(events.some(e => e.operation === 'capabilities'));
+	await read('stop');
+	await read('start');
+	events.length = 0;
+	await release(first);
+	assert.ok(requests.some(r => r.path === '/second'));
+	assert.ok(!events.some(e => e.operation === 'capabilities'));
+	assert.equal((await read('stop')).registrationAttempts, 0);
+});
+
+test('traffic: only an actual token exchange is counted, including forced renewal after a 403', async t => {
+	const { owner, streams, requests } = freshPush(t);
+	const events = trafficLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	const first = await read();
+	streams[0].emit('response', { ':status': 403 });
+	await new Promise(setImmediate);
+	t.mock.timers.tick(1000);
+	await new Promise(setImmediate);
+	const next = await read('stop');
+	const tokens = events.filter(e => e.operation === 'token' && e.phase === 'end');
+	assert.equal(requests.filter(r => r.path === '/auth/token').length, 2);
+	assert.equal(tokens.length, 2);
+	assert.ok(tokens.every(e => e.attempt === first.connectionAttempt && e.status === 200 && e.method === 'POST' && e.host === 'api.amazon.de' && e.sentBytes > 0 && e.receivedBytes > 0));
+	assert.notEqual(first.connectionAttempt, next.connectionAttempt);
+	assert.doesNotMatch(JSON.stringify(tokens), /access_token|test-refresh|Bearer|api-test/);
+});
+
+test('traffic: a forced token POST outlives the rejected stream', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	const events = trafficLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	const first = await read();
+	const hold = Promise.withResolvers();
+	replies['/auth/token'].hold = hold.promise;
+	events.length = 0;
+	streams[0].emit('response', { ':status': 403 });
+	streams[0].emit('end');
+	assert.equal((await read()).status, 'disconnected');
+	await release(hold);
+	const rows = events.filter(e => e.operation === 'token');
+	assert.equal(rows.at(-1).phase, 'end');
+	assert.equal(rows.at(-1).status, 200);
+	assert.ok(rows.at(-1).receivedBytes > 0);
+	assert.ok(rows.every(e => e.attempt === first.connectionAttempt && e.request === rows[0].request));
+	await read('stop');
+});
+
+test('traffic: stopping the measurement detaches even an outstanding forced token POST', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	const events = trafficLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	const hold = Promise.withResolvers();
+	replies['/auth/token'].hold = hold.promise;
+	events.length = 0;
+	streams[0].emit('response', { ':status': 403 });
+	streams[0].emit('end');
+	assert.equal((await read('stop')).status, 'stopped');
+	assert.equal(events.filter(e => e.operation === 'token').at(-1).phase, 'detached');
+	events.length = 0;
+	await release(hold);
+	assert.deepEqual(events, []);
+});
+
+function trafficLog(owner) {
+	const events = [];
+	owner.log = line => {
+		if (line.startsWith('Push traffic ')) events.push(JSON.parse(line.slice('Push traffic '.length)));
+	};
+	return events;
+}
+
+test('traffic: selected account, methods, destinations, byte counts, response types and outcomes only', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	replies[capabilities] = { statusCode: 307, headers: { location: '/private-hop' } };
+	replies['/private-hop'] = { statusCode: 308, headers: { location: '/private-redirect' } };
+	replies['/private-redirect'] = { statusCode: 200, body: { value: 'private-response' } };
+	const events = trafficLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	const [stream] = streams;
+	stream.emit('response', { ':status': 200, 'content-type': 'multipart/related; boundary=private-boundary', 'set-cookie': 'private-cookie' });
+	stream.emit('data', Buffer.from('------boundary01\r\n'));
+	await new Promise(setImmediate);
+	const [post] = stream.posts;
+	post.emit('response', { ':status': 403, 'content-encoding': 'gzip', 'x-other': 'private' });
+	post.emit('data', Buffer.from('private-body'));
+	post.emit('end');
+	t.mock.timers.tick(10000);
+	const [ping] = stream.httpPings;
+	ping.emit('response', { ':status': 204 });
+	ping.emit('end');
+	const active = await read();
+	assert.ok(events.some(e => e.operation === 'directives' && e.phase === 'response' && e.type === 'multipart'));
+	assert.ok(events.some(e => e.operation === 'directives' && e.phase === 'data' && e.receivedBytes === 18));
+	assert.ok(events.some(e => e.operation === 'transport' && e.phase === 'ack'));
+	const complete = events.filter(e => e.phase === 'end' && e.operation !== 'token').sort((a, b) => a.request - b.request);
+	assert.deepEqual(complete.map(e => [e.operation, e.method, e.host, e.status]), [
+		['capabilities', 'PUT', 'api.amazonalexa.com', 307], ['capabilities', 'PUT', 'api.amazonalexa.com', 308],
+		['capabilities', 'PUT', 'api.amazonalexa.com', 200], ['state', 'POST', classicHost, 403], ['ping', 'GET', classicHost, 204],
+	]);
+	assert.ok(complete[0].sentBytes > 0);
+	assert.equal(complete[1].sentBytes, complete[0].sentBytes);
+	assert.equal(complete[2].sentBytes, complete[0].sentBytes);
+	assert.equal(complete[2].receivedBytes, Buffer.byteLength(JSON.stringify(replies['/private-redirect'].body)));
+	assert.equal(complete[3].sentBytes, Buffer.byteLength(post.body));
+	assert.equal(complete[3].receivedBytes, 12);
+	assert.equal(complete[3].encoding, 'gzip');
+	assert.equal(complete[4].sentBytes, 0);
+	assert.equal(complete[4].receivedBytes, 0);
+	assert.ok(events.every(e => e.attempt === active.connectionAttempt && Number.isInteger(e.request) && e.elapsedMs >= 0));
+	assert.doesNotMatch(JSON.stringify(events), /private|test-access|test-refresh|authorization|deviceSerial|boundary01/i);
+	await read('stop');
+	const total = events.length;
+	stream.emit('data', Buffer.from('---'));
+	t.mock.timers.tick(300000);
+	assert.equal(events.length, total);
+});
+
+test('traffic: transport timeouts and cancellation are terminal; stopped replies cannot cross windows', async t => {
+	const { owner, streams } = freshPush(t);
+	const events = trafficLog(owner);
+	t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+	const read = await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	streams[0].emit('response', { ':status': 200 });
+	streams[0].emit('data', Buffer.from('------boundary01\r\n'));
+	await new Promise(setImmediate);
+	t.mock.timers.tick(10000);
+	assert.equal(events.filter(e => e.operation === 'state' && e.phase === 'timeout').length, 1);
+	t.mock.timers.tick(15000);
+	assert.equal(events.filter(e => e.operation === 'ping' && e.phase === 'timeout').length, 1);
+	t.mock.timers.tick(300000);
+	const late = streams[0].httpPings[1];
+	await read('stop');
+	await read('start');
+	const total = events.length;
+	late.emit('response', { ':status': 204 });
+	late.emit('end');
+	assert.equal(events.length, total);
+	t.mock.timers.tick(300000);
+	streams[0].session.emit('goaway');
+	assert.ok(events.some(e => e.operation === 'ping' && e.phase === 'cancelled'));
+});
+
+test('traffic: redirected GET, withheld authority and transport errors are visible without private details', async t => {
+	const { owner, streams, replies } = freshPush(t);
+	replies[capabilities] = { statusCode: 302, headers: { location: 'https://private.invalid/private-location' } };
+	replies['/private-location'] = { error: new Error('private-error') };
+	const events = trafficLog(owner);
+	await measure(t, owner);
+	await owner.initAlexa(undefined, true);
+	streams[0].emit('response', { ':status': 200 });
+	await new Promise(setImmediate);
+	const error = events.find(e => e.phase === 'error');
+	assert.equal(error?.host, 'other');
+	assert.equal(error.method, 'GET');
+	assert.equal(error.sentBytes, 0);
+	assert.equal(error.status, null);
+	assert.doesNotMatch(JSON.stringify(events), /private/i);
+});
+
+test('traffic: renewal PUT is not a browser registration and a stopped measurement leaves a summary', async t => {
+	const flow = await refreshFixture(t);
+	const { owner, client } = flow;
+	const rows = [];
+	owner.log = line => { if (/^Push (traffic|summary) /.test(line)) rows.push(line); };
+	const diag = mount(t, 'init', owner, { option: 'pushDiagnostics' });
+	await diag.input({ payload: 'start' });
+	const { held } = holdNativeRefresh(flow);
+	const refresh = client.refreshAlexaCookies();
+	await release(held);
+	await refresh;
+	await diag.input({ payload: 'stop' });
+	const result = diag.sent.at(-1).payload;
+	assert.equal(result.registrationAttempts, 0);
+	const records = rows.map(row => JSON.parse(row.slice(row.indexOf('{'))));
+	assert.ok(records.some(e => e.operation === 'renewal' && e.method === 'PUT' && e.status === 204 && e.attempt === null));
+	assert.equal(records.at(-1).status, 'stopped');
+	assert.equal(records.at(-1).connectionAttempt, result.connectionAttempt);
+	assert.doesNotMatch(JSON.stringify(rows), /test-access|renewed-access|test-refresh|session-id|private|Bearer/i);
+});
+
 test('classic push: a regional BOB assignment never selects the opening GET or its retry', async t => {
 	const { owner, streams, replies } = freshPush(t);
 	replies['/api/endpoints'].body = { bobDispatchUrl: 'https://bob-dispatch-prod-eu.amazon.com' };
