@@ -55,9 +55,47 @@ Module._load = function patchedLoad(request, parent, isMain) {
 	return originalLoad.call(this, request, parent, isMain);
 };
 
+// Even an unsuccessful web response may set a seemingly usable cookie.
+async function checkWebRefreshStatus(AlexaRemoteExt, statusCode, accepted) {
+	const saved = { localCookie: 'csrf=before', csrf: 'before' };
+	const options = { cookie: saved, amazonPage: 'example.invalid', context: { global: new Map() } };
+	const client = new AlexaRemoteExt(options);
+	client.setCookie(saved);
+	let requests = 0, refreshes = 0, changes = 0;
+	client.on('cookie', () => changes++);
+	client.httpsGet = (noCheck, path, done) => {
+		if (++requests === 1) return done(Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
+		done(null, 'retried');
+	};
+	client.auth.request = async request => {
+		refreshes++;
+		assert.strictEqual(request.followRedirect, true);
+		return { statusCode, headers: { 'set-cookie': ['csrf=after; Path=/'] } };
+	};
+	const result = client.httpsGetPromise('/test');
+	if (accepted) {
+		assert.strictEqual(await result, 'retried');
+		assert.strictEqual(client.csrf, 'after');
+	} else {
+		await assert.rejects(result, /Alexa SPA cookie refresh failed/);
+		assert.strictEqual(client.cookieData, saved);
+		assert.strictEqual(options.cookie, saved);
+		assert.strictEqual(client.cookie, 'csrf=before');
+		assert.strictEqual(client.csrf, 'before');
+	}
+	assert.strictEqual(refreshes, 1);
+	assert.strictEqual(requests, accepted ? 2 : 1);
+	assert.strictEqual(changes, accepted ? 1 : 0);
+}
+
 async function main() {
 	try {
 		const AlexaRemoteExt = require('../lib/alexa-remote-ext');
+		for (const status of [200, 204, 299]) await checkWebRefreshStatus(AlexaRemoteExt, status, true);
+		for (const status of [199, 300, 302, 401, 403, 429, 500, 503, undefined, '200', 200.5]) {
+			await checkWebRefreshStatus(AlexaRemoteExt, status, false);
+		}
+
 		const existingCookieData = {
 			loginCookie: 'login-cookie',
 			localCookie: 'csrf=old-csrf; session-id=old-session; ubid-main=old-ubid',
@@ -90,6 +128,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, 'csrf=old-csrf; session-id=old-session; ubid-main=old-ubid');
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=new-csrf; Path=/; Secure',
@@ -155,6 +194,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, runtimeCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=runtime-csrf; Path=/; Secure',
@@ -213,6 +253,7 @@ async function main() {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, noCsrfCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'session-id=new-session; Path=/; Secure',
@@ -257,6 +298,7 @@ async function main() {
 				assert(!Object.prototype.hasOwnProperty.call(requestOptions.headers, 'User-Agent'));
 				assert.strictEqual(requestOptions.headers.Cookie, missingUserAgentCookieData.localCookie);
 				return {
+					statusCode: 200,
 					headers: {
 						'set-cookie': [
 							'csrf=fresh-csrf; Path=/; Secure',
@@ -281,7 +323,7 @@ async function main() {
 		});
 		emptySetCookieAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(new Error('token refresh failed'));
 		emptySetCookieAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -319,6 +361,7 @@ async function main() {
 		partialRefreshAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialRefreshAlexa.auth = {
 			request: async () => ({
+				statusCode: 200,
 				headers: {
 					'set-cookie': [
 						'session-id=new-session; Path=/; Secure',
@@ -361,7 +404,7 @@ async function main() {
 		partialMissingHeadersAlexa.macDms = partialMissingHeadersCookieData.macDms;
 		partialMissingHeadersAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialMissingHeadersAlexa.auth = {
-			request: async () => ({}),
+			request: async () => ({ statusCode: 200 }),
 		};
 
 		await assert.rejects(
@@ -398,7 +441,7 @@ async function main() {
 		partialEmptySetCookieAlexa.macDms = partialEmptySetCookieData.macDms;
 		partialEmptySetCookieAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialEmptySetCookieAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -459,7 +502,7 @@ async function main() {
 		};
 		csrfRestoreAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		csrfRestoreAlexa.auth = {
-			request: async () => ({ headers: { 'set-cookie': [] } }),
+			request: async () => ({ statusCode: 200, headers: { 'set-cookie': [] } }),
 		};
 
 		await assert.rejects(
@@ -515,7 +558,7 @@ async function main() {
 		};
 		propertyShapeAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		propertyShapeAlexa.auth = {
-			request: async () => ({}),
+			request: async () => ({ statusCode: 200 }),
 		};
 
 		await assert.rejects(
