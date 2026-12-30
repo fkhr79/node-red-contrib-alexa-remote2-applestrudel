@@ -10,6 +10,7 @@ const { Readable } = require('node:stream');
 const { test } = require('node:test');
 const proxy = require('alexa-cookie2/lib/proxy');
 const Remote = require('../lib/alexa-remote-ext');
+const nativeRemote = Object.getPrototypeOf(Remote.prototype);
 const tools = require('../lib/common');
 const registerAccount = require('../nodes/alexa-remote-account');
 
@@ -52,7 +53,7 @@ function fixture(t, emptyPath, statusCode = 200) {
 		listening({ close(done) { done(); } });
 		complete(null, { loginCookie: 'session-id=browser', authorization_code: 'test', verifier: 'test', deviceId: 'test' });
 	});
-	t.mock.method(Remote.prototype, 'checkAuthentication', callback => callback(true));
+	t.mock.method(nativeRemote, 'checkAuthentication', callback => callback(true));
 	t.mock.method(Remote.prototype, 'getEndpoints', callback => callback(null, {}));
 	t.mock.method(Remote.prototype, 'updateExt', async () => {});
 
@@ -136,6 +137,230 @@ test('proxy sign-in replaces a zero-byte cookie file and the next start reuses i
 	assert.equal(restarted.state.code, 'READY');
 	assert.ok(!flow.states.includes('WAIT_PROXY'));
 	assert.deepEqual(flow.requests, []);
+});
+
+test('the final account check may confirm a new browser session after an initial rejection', async t => {
+	const flow = fixture(t);
+	nativeRemote.checkAuthentication.mock.mockImplementationOnce(done => done(false));
+	await signIn(flow);
+});
+
+test('only a completed proxy start saves once; later renewals still persist', async t => {
+	const flow = fixture(t);
+	const { owner, cookieFile } = flow;
+	const writes = t.mock.method(owner, 'persistCookieData');
+	owner.buildUiJson = async () => assert.equal(fs.existsSync(cookieFile), false);
+	await signIn(flow);
+	assert.equal(writes.mock.callCount(), 1);
+	for (const state of ['READY', 'UPDATE']) {
+		owner.setState(state);
+		owner.alexa.setCookie({ ...owner.alexa.cookieData, testState: state });
+		assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testState, state);
+	}
+});
+
+for (const failure of ['device load', 'reset during UI setup']) {
+	test(`proxy sign-in keeps the previous file on ${failure}`, async t => {
+		const flow = fixture(t);
+		await signIn(flow);
+		const { owner, cookieFile } = flow;
+		const previous = fs.readFileSync(cookieFile);
+		const writes = t.mock.method(owner, 'persistCookieData');
+		if (failure === 'device load') {
+			Remote.prototype.updateExt.mock.mockImplementationOnce(async () => { throw new Error('offline'); });
+		} else {
+			owner.buildUiJson = async () => owner.resetAlexa();
+		}
+		await assert.rejects(owner.initAlexa(undefined, true), /initialisation failed|was aborted/);
+		assert.equal(writes.mock.callCount(), 0);
+		assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+	});
+}
+
+for (const success of [false, true]) {
+	test(`internal sign-in while READY waits for authentication (success: ${success})`, async t => {
+		const flow = fixture(t);
+		await signIn(flow);
+		const { owner, cookieFile } = flow;
+		const client = owner.alexa;
+		const previous = fs.readFileSync(cookieFile);
+		const check = Promise.withResolvers();
+		nativeRemote.checkAuthentication.mock.mockImplementationOnce(check.resolve);
+		const config = { ...client._options, cookie: { ...client.cookieData, testGeneration: 2 } };
+		const finished = new Promise(resolve => client.init(config, err => resolve(!err)));
+		const resume = await check.promise;
+		assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+		if (success) resume(true);
+		else resume(null, new Error('offline'));
+		assert.equal(await finished, success);
+		assert.equal(owner.state.code, 'READY');
+		if (success) assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 2);
+		else assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+	});
+}
+
+test('a superseded authentication result cannot save a newer unconfirmed session', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const client = owner.alexa;
+	const previous = fs.readFileSync(cookieFile);
+	const checks = [];
+	nativeRemote.checkAuthentication.mock.mockImplementation(done => checks.push(done));
+	for (const testGeneration of [2, 3]) {
+		client.init({ ...client._options, cookie: { ...client.cookieData, testGeneration } }, () => {});
+	}
+	assert.equal(checks.length, 2);
+	checks[0](true);
+	checks[1](null, new Error('offline'));
+	assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+});
+
+test('a rejected browser check on a running client cannot replace the saved session', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const client = flow.owner.alexa;
+	const previous = fs.readFileSync(flow.cookieFile);
+	const next = { ...client.cookieData, testGeneration: 2 };
+	client.cookie = null;
+	t.mock.method(client, 'generateCookie', (email, password, done) => done(null, next));
+	// The native client can finish without an error after a fresh browser login.
+	nativeRemote.checkAuthentication.mock.mockImplementationOnce(done => done(false));
+	await new Promise(resolve => client.init({ ...client._options, cookie: undefined }, resolve));
+	assert.ok(previous.equals(fs.readFileSync(flow.cookieFile)));
+});
+
+test('an internal sign-in during UI setup cannot flush a pending cookie at READY', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const previous = fs.readFileSync(cookieFile);
+	const check = Promise.withResolvers();
+	owner.buildUiJson = async () => {
+		const client = owner.alexa;
+		nativeRemote.checkAuthentication.mock.mockImplementationOnce(check.resolve);
+		client.init({ ...client._options, cookie: { ...client.cookieData, testGeneration: 2 } }, () => {});
+	};
+	await owner.initAlexa();
+	const finish = await check.promise;
+	finish(null, new Error('offline'));
+	assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+});
+
+test('a late browser reply cannot overwrite a newer successful internal sign-in', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const client = owner.alexa;
+	const saved = client.cookieData;
+	client.cookie = null;
+	const browser = Promise.withResolvers();
+	t.mock.method(client.alexaCookie, 'generateAlexaCookie', (email, password, options, done) => browser.resolve(done));
+	client.init({ ...client._options, cookie: undefined }, () => {});
+	const reply = await browser.promise;
+	await new Promise(resolve => client.init({ ...client._options, cookie: { ...saved, testGeneration: 3 } }, resolve));
+	reply(null, { ...saved, testGeneration: 2 });
+	assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 3);
+});
+
+test('a late renewal from an older sign-in cannot replace a newer saved session', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const client = owner.alexa;
+	const saved = client.cookieData;
+	const renewal = Promise.withResolvers();
+	t.mock.method(client, 'refreshRegistrationExt', (options, done) => renewal.resolve({ options, done }));
+	const first = new Promise(resolve => client.init({ ...client._options, cookie: { ...saved, tokenDate: 0 } }, resolve));
+	const { options, done } = await renewal.promise;
+	await new Promise(resolve => client.init({ ...client._options, cookie: { ...saved, testGeneration: 3 } }, resolve));
+	options.formerRegistrationData.testGeneration = 2;
+	options.formerRegistrationData.macDms.testGeneration = 2;
+	done(null, options.formerRegistrationData);
+	await first;
+	assert.equal(client.cookieData.macDms.testGeneration, undefined);
+	assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 3);
+});
+
+test('renewal events cannot make a rejected sign-in eligible for saving', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const client = owner.alexa;
+	const previous = fs.readFileSync(cookieFile);
+	const next = { ...client.cookieData, testGeneration: 2 };
+	nativeRemote.checkAuthentication.mock.mockImplementationOnce(done => done(null, new Error('offline')));
+	const error = await new Promise(resolve => client.init({ ...client._options, cookie: next }, resolve));
+	assert.ok(error);
+	for (const state of ['READY', 'UPDATE']) {
+		owner.setState(state);
+		client.setCookie(next);
+		assert.ok(previous.equals(fs.readFileSync(cookieFile)));
+	}
+	await new Promise(resolve => client.init({ ...client._options, cookie: next }, resolve));
+	assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 2);
+});
+
+test('a failed native renewal cannot change the active data before its callback', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const client = flow.owner.alexa;
+	const current = client.cookieData;
+	const previous = fs.readFileSync(flow.cookieFile);
+	t.mock.method(client, 'refreshRegistrationExt', (options, done) => {
+		options.formerRegistrationData.testGeneration = 2;
+		options.formerRegistrationData.macDms.testGeneration = 2;
+		done(new Error('offline'));
+	});
+	t.mock.method(client.auth, 'request', async () => { throw new Error('offline'); });
+	await assert.rejects(client.refreshAlexaCookies(), /offline/);
+	assert.equal(client.cookieData, current);
+	assert.equal(client.cookieData.testGeneration, undefined);
+	assert.equal(client.cookieData.macDms.testGeneration, undefined);
+	client.emit('cookie');
+	assert.ok(previous.equals(fs.readFileSync(flow.cookieFile)));
+});
+
+test('overlapping native renewals keep independent working copies until completion', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const client = flow.owner.alexa;
+	const previous = fs.readFileSync(flow.cookieFile);
+	const attempts = [];
+	for (const generation of ['one', 'two']) {
+		const held = Promise.withResolvers();
+		flow.replies['/auth/token'] = {
+			body: {}, headers: { 'set-cookie': [`session-id=${generation}; Path=/`] }, hold: held.resolve,
+		};
+		const data = structuredClone(client.cookieData);
+		const finished = new Promise(resolve => client.refreshRegistrationExt(
+			{ ...client._options, formerRegistrationData: data }, resolve));
+		attempts.push({ data, finished, resume: await held.promise, generation });
+	}
+	for (const { data, finished, resume, generation } of attempts.reverse()) {
+		resume();
+		assert.ok(await finished instanceof Error);
+		assert.ok(data.loginCookie.includes(`session-id=${generation}`));
+	}
+	assert.ok(previous.equals(fs.readFileSync(flow.cookieFile)));
+});
+
+test('a late web renewal cannot write or restore the previous sign-in', async t => {
+	const flow = fixture(t);
+	await signIn(flow);
+	const { owner, cookieFile } = flow;
+	const client = owner.alexa;
+	const web = Promise.withResolvers();
+	t.mock.method(client, 'refreshRegistrationExt', (options, done) => done(new Error('offline')));
+	t.mock.method(client.auth, 'request', () => new Promise(resolve => web.resolve(resolve)));
+	const renewal = client.refreshAlexaCookies();
+	const reply = await web.promise;
+	const cookie = { ...client.cookieData, testGeneration: 3 };
+	await new Promise(resolve => client.init({ ...client._options, cookie }, resolve));
+	reply({ statusCode: 200, headers: { 'set-cookie': ['csrf=late'] } });
+	await assert.rejects(renewal, /superseded/);
+	assert.equal(client.cookieData.testGeneration, 3);
+	assert.equal(JSON.parse(fs.readFileSync(cookieFile, 'utf8')).testGeneration, 3);
 });
 
 // Run the actual account logger and cookie library; only the transport is simulated.

@@ -343,8 +343,11 @@ module.exports = function (RED) {
 			catch (error) { this.warnCb(error); }
 		};
 		this.attachAlexaHandlers = () => {
-			if (!this.alexa) return;
-			this.alexa.on('cookie', () => this.persistCookieData());
+			const alexa = this.alexa;
+			alexa.on('cookie-ready', () => {
+				if (alexa !== this.alexa || this.initing) return;
+				if (this.state.code === 'READY' || this.state.code === 'UPDATE') this.persistCookieData();
+			});
 		};
 
 		this.attachAlexaHandlers();
@@ -562,10 +565,6 @@ module.exports = function (RED) {
 			});
 			requireCurrent(alexa);
 
-			if(this.authMethod === 'proxy' && this.cookieFile) {
-				this.persistCookieData();
-			}
-			
 			await this.buildUiJson(false);
 			requireCurrent(alexa);
 
@@ -575,6 +574,8 @@ module.exports = function (RED) {
 
 			this.initing = false;
 			this.setState('READY');
+			requireCurrent(alexa);
+			if (alexa.cookieReadyExt) this.persistCookieData();
 			this.renewTimeout();
 			return cookieData;
 		};

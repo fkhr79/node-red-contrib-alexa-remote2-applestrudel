@@ -85,9 +85,7 @@ async function main() {
 		alexa.on('cookie', (cookie, csrf, macDms) => {
 			cookieEvents.push({ cookie, csrf, macDms });
 		});
-		alexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(new Error('token refresh failed')),
-		};
+		alexa.refreshRegistrationExt = (refreshOptions, callback) => callback(new Error('token refresh failed'));
 		alexa.auth = {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, 'csrf=old-csrf; session-id=old-session; ubid-main=old-ubid');
@@ -143,6 +141,12 @@ async function main() {
 		};
 		const runtimeAlexa = new AlexaRemoteExt(runtimeOptions);
 		runtimeAlexa.cookieData = runtimeCookieData;
+		// Simulate the native refresh failure before the SPA fallback, even when running locally.
+		let triedRuntimeRegistration = false;
+		runtimeAlexa.refreshRegistrationExt = (options, callback) => {
+			triedRuntimeRegistration = options.formerRegistrationData?.refreshToken === runtimeCookieData.refreshToken;
+			callback(new Error('token refresh failed'));
+		};
 		const runtimeEvents = [];
 		runtimeAlexa.on('cookie', (cookie, csrf, macDms) => {
 			runtimeEvents.push({ cookie, csrf, macDms });
@@ -163,6 +167,7 @@ async function main() {
 
 		await runtimeAlexa.refreshAlexaCookies();
 
+		assert.ok(triedRuntimeRegistration, 'the native refresh should use the runtime registration');
 		assert.deepStrictEqual(runtimeEvents, [{
 			cookie: 'csrf=runtime-csrf; session-id=runtime-session',
 			csrf: 'runtime-csrf',
@@ -203,9 +208,7 @@ async function main() {
 		noCsrfAlexa.on('cookie', (cookie, csrf, macDms) => {
 			noCsrfEvents.push({ cookie, csrf, macDms });
 		});
-		noCsrfAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(new Error('token refresh failed')),
-		};
+		noCsrfAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(new Error('token refresh failed'));
 		noCsrfAlexa.auth = {
 			request: async requestOptions => {
 				assert.strictEqual(requestOptions.headers.Cookie, noCsrfCookieData.localCookie);
@@ -248,9 +251,7 @@ async function main() {
 				},
 			},
 		});
-		missingUserAgentAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(new Error('token refresh failed')),
-		};
+		missingUserAgentAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(new Error('token refresh failed'));
 		missingUserAgentAlexa.auth = {
 			request: async requestOptions => {
 				assert(!Object.prototype.hasOwnProperty.call(requestOptions.headers, 'User-Agent'));
@@ -278,9 +279,7 @@ async function main() {
 				},
 			},
 		});
-		emptySetCookieAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(new Error('token refresh failed')),
-		};
+		emptySetCookieAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(new Error('token refresh failed'));
 		emptySetCookieAlexa.auth = {
 			request: async () => ({ headers: { 'set-cookie': [] } }),
 		};
@@ -317,9 +316,7 @@ async function main() {
 			refreshToken: 'refresh-token',
 			macDms: 'partial-mac-dms',
 		};
-		partialRefreshAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
-		};
+		partialRefreshAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialRefreshAlexa.auth = {
 			request: async () => ({
 				headers: {
@@ -362,9 +359,7 @@ async function main() {
 		partialMissingHeadersAlexa.cookie = partialMissingHeadersCookieData.localCookie;
 		partialMissingHeadersAlexa.csrf = partialMissingHeadersCookieData.csrf;
 		partialMissingHeadersAlexa.macDms = partialMissingHeadersCookieData.macDms;
-		partialMissingHeadersAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
-		};
+		partialMissingHeadersAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialMissingHeadersAlexa.auth = {
 			request: async () => ({}),
 		};
@@ -401,9 +396,7 @@ async function main() {
 		partialEmptySetCookieAlexa.cookie = partialEmptySetCookieData.localCookie;
 		partialEmptySetCookieAlexa.csrf = partialEmptySetCookieData.csrf;
 		partialEmptySetCookieAlexa.macDms = partialEmptySetCookieData.macDms;
-		partialEmptySetCookieAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
-		};
+		partialEmptySetCookieAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		partialEmptySetCookieAlexa.auth = {
 			request: async () => ({ headers: { 'set-cookie': [] } }),
 		};
@@ -464,9 +457,7 @@ async function main() {
 			legacyHeaderCookie: ownState(csrfRestoreLegacyOptions.headers, 'Cookie'),
 			legacyHeaderCsrf: ownState(csrfRestoreLegacyOptions.headers, 'csrf'),
 		};
-		csrfRestoreAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
-		};
+		csrfRestoreAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		csrfRestoreAlexa.auth = {
 			request: async () => ({ headers: { 'set-cookie': [] } }),
 		};
@@ -522,9 +513,7 @@ async function main() {
 			legacyHeaderCookie: ownState(propertyShapeLegacyOptions.headers, 'Cookie'),
 			legacyHeaderCsrf: ownState(propertyShapeLegacyOptions.headers, 'csrf'),
 		};
-		propertyShapeAlexa.alexaCookie = {
-			refreshAlexaCookie: (refreshOptions, callback) => callback(null, badNativeRefresh),
-		};
+		propertyShapeAlexa.refreshRegistrationExt = (refreshOptions, callback) => callback(null, badNativeRefresh);
 		propertyShapeAlexa.auth = {
 			request: async () => ({}),
 		};

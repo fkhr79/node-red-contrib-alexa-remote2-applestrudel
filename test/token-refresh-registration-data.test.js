@@ -72,12 +72,10 @@ async function testUsesFormerRegistrationDataWhenCookieOptionIsString() {
 		amazonPage: 'amazon.com',
 	};
 	alexa.cookieData = formerRegistrationData;
-	alexa.alexaCookie = {
-		refreshAlexaCookie: (options, callback) => {
-			refreshOptions = options;
-			refreshFormerRegistrationData = options.formerRegistrationData;
-			callback(null, refreshedCookieData);
-		},
+	alexa.refreshRegistrationExt = (options, callback) => {
+		refreshOptions = options;
+		refreshFormerRegistrationData = options.formerRegistrationData;
+		callback(null, refreshedCookieData);
 	};
 	alexa.auth = {
 		request: () => {
@@ -87,8 +85,10 @@ async function testUsesFormerRegistrationDataWhenCookieOptionIsString() {
 
 	await alexa.refreshAlexaCookies();
 
-	assert.strictEqual(refreshFormerRegistrationData, formerRegistrationData);
-	assert.strictEqual(refreshOptions.formerRegistrationData, refreshedCookieData);
+	assert.notStrictEqual(refreshOptions, alexa._options);
+	assert.notStrictEqual(refreshFormerRegistrationData, formerRegistrationData);
+	assert.deepStrictEqual(refreshFormerRegistrationData, formerRegistrationData);
+	assert.strictEqual(refreshOptions.formerRegistrationData, refreshFormerRegistrationData);
 	assert.strictEqual(alexa.cookieData, refreshedCookieData);
 	assert.strictEqual(alexa.cookie, refreshedCookieData.localCookie);
 	assert.strictEqual(alexa.csrf, 'new-csrf');
